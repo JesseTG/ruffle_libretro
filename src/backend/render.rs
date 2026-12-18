@@ -3,7 +3,6 @@ use libretro::{
 };
 use thiserror::Error as ThisError;
 
-pub mod opengl;
 pub mod vulkan;
 mod wgpu;
 

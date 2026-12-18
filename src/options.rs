@@ -56,16 +56,6 @@ pub fn core_options() -> CoreOptions {
             .with_info("TODO")
             .with_category("video_settings")
             .with_values([labeled("0", "Off"), labeled("2", "2x"), labeled("4", "4x")]),
-        CoreOptionDefinition::new(
-            "ruffle_warn_on_unsupported_content",
-            "Content > Warn on Unsupported Content",
-            "true",
-        )
-        .with_categorized_description("Warn on Unsupported Content")
-        .with_info("Configures the player to warn if unsupported content is detected (ActionScript 3.0).")
-        .with_categorized_info("Configures the player to warn if unsupported content is detected (ActionScript 3.0).")
-        .with_category("content_settings")
-        .with_values([CoreOptionValue::new("true"), CoreOptionValue::new("false")]),
         CoreOptionDefinition::new("ruffle_file_access_policy", "Content > file:// Protocol Policy", "never")
             .with_categorized_description("file:// Protocol Policy")
             .with_info(

@@ -1,5 +1,5 @@
 use libretro::{KeyboardKey, KeyboardModifier, KeyboardModifiers};
-use ruffle_core::events::KeyCode;
+use ruffle_core::events::{KeyDescriptor, KeyLocation, LogicalKey, NamedKey, PhysicalKey};
 
 // TODO: Write a proc_macro to simplify this
 /// Assumes US layout
@@ -158,156 +158,216 @@ pub fn to_key_char(keycode: KeyboardKey, key_modifiers: KeyboardModifiers) -> Op
     }
 }
 
-/// Assumes US layout
-pub fn to_key_code(key: KeyboardKey) -> KeyCode {
-    use ruffle_core::events::KeyCode::*;
-    match key {
-        KeyboardKey::Unknown => Unknown,
-        KeyboardKey::Backspace => Backspace,
-        KeyboardKey::Tab => Tab,
-        KeyboardKey::Clear => Unknown,
-        KeyboardKey::Return => Return,
-        KeyboardKey::Pause => Pause,
-        KeyboardKey::Escape => Escape,
-        KeyboardKey::Space => Space,
-        KeyboardKey::Exclaim => Key1,
-        KeyboardKey::QuoteDbl => Apostrophe,
-        KeyboardKey::Hash => Key3,
-        KeyboardKey::Dollar => Key4,
-        KeyboardKey::Ampersand => Key7,
-        KeyboardKey::Quote => Apostrophe,
-        KeyboardKey::LeftParen => Key9,
-        KeyboardKey::RightParen => Key0,
-        KeyboardKey::Asterisk => Key8,
-        KeyboardKey::Plus => Plus,
-        KeyboardKey::Comma => Comma,
-        KeyboardKey::Minus => Minus,
-        KeyboardKey::Period => Period,
-        KeyboardKey::Slash => Slash,
-        KeyboardKey::Num0 => Key0,
-        KeyboardKey::Num1 => Key1,
-        KeyboardKey::Num2 => Key2,
-        KeyboardKey::Num3 => Key3,
-        KeyboardKey::Num4 => Key4,
-        KeyboardKey::Num5 => Key5,
-        KeyboardKey::Num6 => Key6,
-        KeyboardKey::Num7 => Key7,
-        KeyboardKey::Num8 => Key8,
-        KeyboardKey::Num9 => Key9,
-        KeyboardKey::Colon => Semicolon,
-        KeyboardKey::Semicolon => Semicolon,
-        KeyboardKey::Less => Comma,
-        KeyboardKey::Equals => Equals,
-        KeyboardKey::Greater => Period,
-        KeyboardKey::Question => Slash,
-        KeyboardKey::At => Key2,
-        KeyboardKey::LeftBracket => LBracket,
-        KeyboardKey::Backslash => Backslash,
-        KeyboardKey::RightBracket => RBracket,
-        KeyboardKey::Caret => Key6,
-        KeyboardKey::Underscore => Minus,
-        KeyboardKey::Backquote => Grave,
-        KeyboardKey::A => A,
-        KeyboardKey::B => B,
-        KeyboardKey::C => C,
-        KeyboardKey::D => D,
-        KeyboardKey::E => E,
-        KeyboardKey::F => F,
-        KeyboardKey::G => G,
-        KeyboardKey::H => H,
-        KeyboardKey::I => I,
-        KeyboardKey::J => J,
-        KeyboardKey::K => K,
-        KeyboardKey::L => L,
-        KeyboardKey::M => M,
-        KeyboardKey::N => N,
-        KeyboardKey::O => O,
-        KeyboardKey::P => P,
-        KeyboardKey::Q => Q,
-        KeyboardKey::R => R,
-        KeyboardKey::S => S,
-        KeyboardKey::T => T,
-        KeyboardKey::U => U,
-        KeyboardKey::V => V,
-        KeyboardKey::W => W,
-        KeyboardKey::X => X,
-        KeyboardKey::Y => Y,
-        KeyboardKey::Z => Z,
-        KeyboardKey::LeftBrace => LBracket,
-        KeyboardKey::Bar => Unknown,
-        KeyboardKey::RightBrace => RBracket,
-        KeyboardKey::Tilde => Apostrophe,
-        KeyboardKey::Delete => Delete,
+/// Assumes US layout.
+///
+/// Ruffle pairs a key's KeyUp with its KeyDown by physical key and location.
+pub fn to_key_descriptor(key: KeyboardKey, modifiers: KeyboardModifiers) -> KeyDescriptor {
+    use KeyboardKey as K;
+    use NamedKey as N;
+    use PhysicalKey as P;
 
-        KeyboardKey::Kp0 => Numpad0,
-        KeyboardKey::Kp1 => Numpad1,
-        KeyboardKey::Kp2 => Numpad2,
-        KeyboardKey::Kp3 => Numpad3,
-        KeyboardKey::Kp4 => Numpad4,
-        KeyboardKey::Kp5 => Numpad5,
-        KeyboardKey::Kp6 => Numpad6,
-        KeyboardKey::Kp7 => Numpad7,
-        KeyboardKey::Kp8 => Numpad8,
-        KeyboardKey::Kp9 => Numpad9,
-        KeyboardKey::KpPeriod => NumpadPeriod,
-        KeyboardKey::KpDivide => NumpadSlash,
-        KeyboardKey::KpMultiply => Multiply,
-        KeyboardKey::KpMinus => NumpadMinus,
-        KeyboardKey::KpPlus => Plus,
-        KeyboardKey::KpEnter => NumpadEnter,
-        KeyboardKey::KpEquals => Equals,
+    // Symbol keys go to the US key that types them.
+    let (physical_key, named_key) = match key {
+        K::Backspace => (P::Backspace, Some(N::Backspace)),
+        K::Tab => (P::Tab, Some(N::Tab)),
+        K::Clear => (P::Unknown, Some(N::Clear)),
+        K::Return => (P::Enter, Some(N::Enter)),
+        K::Pause => (P::Pause, Some(N::Pause)),
+        K::Escape => (P::Escape, Some(N::Escape)),
+        K::Space => (P::Space, None),
+        K::Exclaim | K::Num1 => (P::Digit1, None),
+        K::At | K::Num2 => (P::Digit2, None),
+        K::Hash | K::Num3 => (P::Digit3, None),
+        K::Dollar | K::Num4 => (P::Digit4, None),
+        K::Num5 => (P::Digit5, None),
+        K::Caret | K::Num6 => (P::Digit6, None),
+        K::Ampersand | K::Num7 => (P::Digit7, None),
+        K::Asterisk | K::Num8 => (P::Digit8, None),
+        K::LeftParen | K::Num9 => (P::Digit9, None),
+        K::RightParen | K::Num0 => (P::Digit0, None),
+        K::Quote | K::QuoteDbl => (P::Quote, None),
+        K::Comma | K::Less => (P::Comma, None),
+        K::Minus | K::Underscore => (P::Minus, None),
+        K::Period | K::Greater => (P::Period, None),
+        K::Slash | K::Question => (P::Slash, None),
+        K::Semicolon | K::Colon => (P::Semicolon, None),
+        K::Equals | K::Plus => (P::Equal, None),
+        K::LeftBracket | K::LeftBrace => (P::BracketLeft, None),
+        K::Backslash | K::Bar => (P::Backslash, None),
+        K::RightBracket | K::RightBrace => (P::BracketRight, None),
+        K::Backquote | K::Tilde => (P::Backquote, None),
+        K::A => (P::KeyA, None),
+        K::B => (P::KeyB, None),
+        K::C => (P::KeyC, None),
+        K::D => (P::KeyD, None),
+        K::E => (P::KeyE, None),
+        K::F => (P::KeyF, None),
+        K::G => (P::KeyG, None),
+        K::H => (P::KeyH, None),
+        K::I => (P::KeyI, None),
+        K::J => (P::KeyJ, None),
+        K::K => (P::KeyK, None),
+        K::L => (P::KeyL, None),
+        K::M => (P::KeyM, None),
+        K::N => (P::KeyN, None),
+        K::O => (P::KeyO, None),
+        K::P => (P::KeyP, None),
+        K::Q => (P::KeyQ, None),
+        K::R => (P::KeyR, None),
+        K::S => (P::KeyS, None),
+        K::T => (P::KeyT, None),
+        K::U => (P::KeyU, None),
+        K::V => (P::KeyV, None),
+        K::W => (P::KeyW, None),
+        K::X => (P::KeyX, None),
+        K::Y => (P::KeyY, None),
+        K::Z => (P::KeyZ, None),
+        K::Delete => (P::Delete, Some(N::Delete)),
 
-        KeyboardKey::Up => Up,
-        KeyboardKey::Down => Down,
-        KeyboardKey::Right => Right,
-        KeyboardKey::Left => Left,
-        KeyboardKey::Insert => Insert,
-        KeyboardKey::Home => Home,
-        KeyboardKey::End => End,
-        KeyboardKey::PageUp => PgUp,
-        KeyboardKey::PageDown => PgDown,
+        K::Kp0 => (P::Numpad0, None),
+        K::Kp1 => (P::Numpad1, None),
+        K::Kp2 => (P::Numpad2, None),
+        K::Kp3 => (P::Numpad3, None),
+        K::Kp4 => (P::Numpad4, None),
+        K::Kp5 => (P::Numpad5, None),
+        K::Kp6 => (P::Numpad6, None),
+        K::Kp7 => (P::Numpad7, None),
+        K::Kp8 => (P::Numpad8, None),
+        K::Kp9 => (P::Numpad9, None),
+        K::KpPeriod => (P::NumpadDecimal, None),
+        K::KpDivide => (P::NumpadDivide, None),
+        K::KpMultiply => (P::NumpadMultiply, None),
+        K::KpMinus => (P::NumpadSubtract, None),
+        K::KpPlus => (P::NumpadAdd, None),
+        K::KpEnter => (P::NumpadEnter, Some(N::Enter)),
+        K::KpEquals => (P::Unknown, None),
 
-        KeyboardKey::F1 => F1,
-        KeyboardKey::F2 => F2,
-        KeyboardKey::F3 => F3,
-        KeyboardKey::F4 => F4,
-        KeyboardKey::F5 => F5,
-        KeyboardKey::F6 => F6,
-        KeyboardKey::F7 => F7,
-        KeyboardKey::F8 => F8,
-        KeyboardKey::F9 => F9,
-        KeyboardKey::F10 => F10,
-        KeyboardKey::F11 => F11,
-        KeyboardKey::F12 => F12,
-        KeyboardKey::F13 => F13,
-        KeyboardKey::F14 => F14,
-        KeyboardKey::F15 => F15,
+        K::Up => (P::ArrowUp, Some(N::ArrowUp)),
+        K::Down => (P::ArrowDown, Some(N::ArrowDown)),
+        K::Right => (P::ArrowRight, Some(N::ArrowRight)),
+        K::Left => (P::ArrowLeft, Some(N::ArrowLeft)),
+        K::Insert => (P::Insert, Some(N::Insert)),
+        K::Home => (P::Home, Some(N::Home)),
+        K::End => (P::End, Some(N::End)),
+        K::PageUp => (P::PageUp, Some(N::PageUp)),
+        K::PageDown => (P::PageDown, Some(N::PageDown)),
 
-        KeyboardKey::NumLock => Numpad,
-        KeyboardKey::CapsLock => CapsLock,
-        KeyboardKey::ScrollLock => ScrollLock,
-        KeyboardKey::RightShift => Shift,
-        KeyboardKey::LeftShift => Shift,
-        KeyboardKey::RightCtrl => Control,
-        KeyboardKey::LeftCtrl => Control,
-        KeyboardKey::RightAlt => Alt,
-        KeyboardKey::LeftAlt => Alt,
-        KeyboardKey::RightMeta => Unknown,
-        KeyboardKey::LeftMeta => Unknown,
-        KeyboardKey::LeftSuper => Unknown,
-        KeyboardKey::RightSuper => Unknown,
-        KeyboardKey::Mode => Unknown,
-        KeyboardKey::Compose => Unknown,
+        K::F1 => (P::F1, Some(N::F1)),
+        K::F2 => (P::F2, Some(N::F2)),
+        K::F3 => (P::F3, Some(N::F3)),
+        K::F4 => (P::F4, Some(N::F4)),
+        K::F5 => (P::F5, Some(N::F5)),
+        K::F6 => (P::F6, Some(N::F6)),
+        K::F7 => (P::F7, Some(N::F7)),
+        K::F8 => (P::F8, Some(N::F8)),
+        K::F9 => (P::F9, Some(N::F9)),
+        K::F10 => (P::F10, Some(N::F10)),
+        K::F11 => (P::F11, Some(N::F11)),
+        K::F12 => (P::F12, Some(N::F12)),
+        K::F13 => (P::F13, Some(N::F13)),
+        K::F14 => (P::F14, Some(N::F14)),
+        K::F15 => (P::F15, Some(N::F15)),
 
-        KeyboardKey::Help => Unknown,
-        KeyboardKey::Print => Unknown,
-        KeyboardKey::SysReq => Unknown,
-        KeyboardKey::Break => Unknown,
-        KeyboardKey::Menu => Unknown,
-        KeyboardKey::Power => Unknown,
-        KeyboardKey::Euro => Unknown,
-        KeyboardKey::Undo => Unknown,
-        KeyboardKey::Oem102 => Unknown,
-        _ => Unknown,
+        K::NumLock => (P::NumLock, Some(N::NumLock)),
+        K::CapsLock => (P::CapsLock, Some(N::CapsLock)),
+        K::ScrollLock => (P::ScrollLock, Some(N::ScrollLock)),
+        K::RightShift => (P::ShiftRight, Some(N::Shift)),
+        K::LeftShift => (P::ShiftLeft, Some(N::Shift)),
+        K::RightCtrl => (P::ControlRight, Some(N::Control)),
+        K::LeftCtrl => (P::ControlLeft, Some(N::Control)),
+        K::RightAlt => (P::AltRight, Some(N::Alt)),
+        K::LeftAlt => (P::AltLeft, Some(N::Alt)),
+        K::RightMeta | K::RightSuper => (P::SuperRight, Some(N::Super)),
+        K::LeftMeta | K::LeftSuper => (P::SuperLeft, Some(N::Super)),
+
+        K::Print => (P::PrintScreen, Some(N::PrintScreen)),
+        K::Menu => (P::ContextMenu, Some(N::ContextMenu)),
+        K::Undo => (P::Unknown, Some(N::Undo)),
+        K::Oem102 => (P::IntlBackslash, None),
+        _ => (P::Unknown, None),
+    };
+
+    let key_location = match key {
+        K::Kp0
+        | K::Kp1
+        | K::Kp2
+        | K::Kp3
+        | K::Kp4
+        | K::Kp5
+        | K::Kp6
+        | K::Kp7
+        | K::Kp8
+        | K::Kp9
+        | K::KpPeriod
+        | K::KpDivide
+        | K::KpMultiply
+        | K::KpMinus
+        | K::KpPlus
+        | K::KpEnter
+        | K::KpEquals => KeyLocation::Numpad,
+        K::LeftShift | K::LeftCtrl | K::LeftAlt | K::LeftMeta | K::LeftSuper => KeyLocation::Left,
+        K::RightShift | K::RightCtrl | K::RightAlt | K::RightMeta | K::RightSuper => KeyLocation::Right,
+        _ => KeyLocation::Standard,
+    };
+
+    let logical_key = match named_key {
+        Some(named_key) => LogicalKey::Named(named_key),
+        None => to_key_char(key, modifiers).map_or(LogicalKey::Unknown, LogicalKey::Character),
+    };
+
+    KeyDescriptor {
+        physical_key,
+        logical_key,
+        key_location,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use PhysicalKey as P;
+
+    #[test]
+    fn to_key_descriptor_maps_samples() {
+        let none = KeyboardModifiers::empty();
+        let cases = [
+            (
+                KeyboardKey::A,
+                KeyboardModifier::Shift.into(),
+                P::KeyA,
+                LogicalKey::Character('A'),
+                KeyLocation::Standard,
+            ),
+            (
+                KeyboardKey::Kp1,
+                none,
+                P::Numpad1,
+                LogicalKey::Character('1'),
+                KeyLocation::Numpad,
+            ),
+            (
+                KeyboardKey::RightShift,
+                none,
+                P::ShiftRight,
+                LogicalKey::Named(NamedKey::Shift),
+                KeyLocation::Right,
+            ),
+            (
+                KeyboardKey::Return,
+                none,
+                P::Enter,
+                LogicalKey::Named(NamedKey::Enter),
+                KeyLocation::Standard,
+            ),
+        ];
+
+        for (key, modifiers, physical_key, logical_key, key_location) in cases {
+            let expected = KeyDescriptor {
+                physical_key,
+                logical_key,
+                key_location,
+            };
+            assert_eq!(to_key_descriptor(key, modifiers), expected, "{key:?}");
+        }
     }
 }

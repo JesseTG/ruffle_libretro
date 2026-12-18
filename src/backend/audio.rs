@@ -1,8 +1,10 @@
 use ruffle_core::backend::audio::{
-    AudioBackend, AudioMixer, DecodeError, RegisterError, SoundHandle, SoundInstanceHandle, SoundTransform,
+    AudioBackend, AudioMixer, DecodeError, RegisterError, SoundHandle, SoundInstanceHandle, SoundStreamInfo,
+    SoundTransform, Substream,
 };
 use ruffle_core::swf::{Sound, SoundFormat, SoundInfo, SoundStreamHead};
 use ruffle_core::tag_utils::SwfSlice;
+use ruffle_core::FloatDuration;
 use std::time::Duration;
 
 pub struct RetroAudioBackend {
@@ -72,14 +74,22 @@ impl AudioBackend for RetroAudioBackend {
 
     fn start_stream(
         &mut self,
-        stream_handle: Option<SoundHandle>,
-        clip_frame: u16,
         clip_data: SwfSlice,
         handle: &SoundStreamHead,
     ) -> Result<SoundInstanceHandle, DecodeError> {
         #[cfg(feature = "profiler")]
         profiling::scope!("RetroAudioBackend::start_stream");
-        self.mixer.start_stream(stream_handle, clip_frame, clip_data, handle)
+        self.mixer.start_stream(clip_data, handle)
+    }
+
+    fn start_substream(
+        &mut self,
+        stream_data: Substream,
+        stream_info: &SoundStreamInfo,
+    ) -> Result<SoundInstanceHandle, DecodeError> {
+        #[cfg(feature = "profiler")]
+        profiling::scope!("RetroAudioBackend::start_substream");
+        self.mixer.start_substream(stream_data, stream_info)
     }
 
     fn stop_sound(&mut self, sound: SoundInstanceHandle) {
@@ -100,7 +110,7 @@ impl AudioBackend for RetroAudioBackend {
         self.mixer.get_sound_position(instance)
     }
 
-    fn get_sound_duration(&self, sound: SoundHandle) -> Option<f64> {
+    fn get_sound_duration(&self, sound: SoundHandle) -> Option<FloatDuration> {
         #[cfg(feature = "profiler")]
         profiling::scope!("RetroAudioBackend::get_sound_duration");
         self.mixer.get_sound_duration(sound)
@@ -128,10 +138,6 @@ impl AudioBackend for RetroAudioBackend {
         #[cfg(feature = "profiler")]
         profiling::scope!("RetroAudioBackend::get_sound_peak");
         self.mixer.get_sound_peak(instance)
-    }
-
-    fn is_loading_complete(&self) -> bool {
-        true
     }
 
     fn tick(&mut self) {

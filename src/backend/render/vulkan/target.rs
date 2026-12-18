@@ -16,7 +16,7 @@ pub struct RetroTextureTarget {
     size: wgpu::Extent3d,
     texture: wgpu::Texture,
     format: wgpu::TextureFormat,
-    create_info: vk::ImageViewCreateInfo,
+    create_info: vk::ImageViewCreateInfo<'static>,
     image_view: vk::ImageView,
     retro_image: retro_vulkan_image,
 }
@@ -102,24 +102,18 @@ impl RetroTextureTarget {
     }
 
     unsafe fn get_vk_image(texture: &wgpu::Texture) -> Option<vk::Image> {
-        let mut image = None;
-
-        texture.as_hal::<Vulkan, _>(|t| {
-            image = t.map(|t| t.raw_handle());
-        });
-
-        image
+        texture.as_hal::<Vulkan>().map(|t| t.raw_handle())
     }
 
     unsafe fn create_image_view(
         device: &ash::Device,
         texture: &wgpu::Texture,
-    ) -> (vk::ImageViewCreateInfo, vk::ImageView) {
+    ) -> (vk::ImageViewCreateInfo<'static>, vk::ImageView) {
         #[cfg(feature = "profiler")]
         profiling::scope!("RetroTextureTarget::create_image_view");
         let image = Self::get_vk_image(texture).unwrap();
 
-        let create_info = vk::ImageViewCreateInfo::builder()
+        let create_info = vk::ImageViewCreateInfo::default()
             .image(image)
             .view_type(vk::ImageViewType::TYPE_2D)
             .format(vk::Format::R8G8B8A8_UNORM)
@@ -135,8 +129,7 @@ impl RetroTextureTarget {
                 g: vk::ComponentSwizzle::G,
                 b: vk::ComponentSwizzle::B,
                 a: vk::ComponentSwizzle::A,
-            })
-            .build();
+            });
 
         let image_view = device.create_image_view(&create_info, None).unwrap();
 
@@ -190,10 +183,10 @@ impl RenderTarget for RetroTextureTarget {
         self.size.height
     }
 
-    fn get_next_texture(&mut self) -> Result<Self::Frame, wgpu::SurfaceError> {
+    fn get_next_texture(&mut self) -> Option<Self::Frame> {
         #[cfg(feature = "profiler")]
         profiling::scope!("RetroTextureTarget::get_next_texture");
-        Ok(RetroTextureTargetFrame(self.texture.create_view(&Default::default())))
+        Some(RetroTextureTargetFrame(self.texture.create_view(&Default::default())))
     }
 
     fn submit<I: IntoIterator<Item = wgpu::CommandBuffer>>(
@@ -210,7 +203,5 @@ impl RenderTarget for RetroTextureTarget {
 }
 
 unsafe fn get_vk_device(device: &wgpu::Device) -> ash::Device {
-    let mut vk_device = None;
-    device.as_hal::<Vulkan, _, _>(|t| vk_device = t.map(|t| t.raw_device().clone()));
-    vk_device.unwrap()
+    device.as_hal::<Vulkan>().unwrap().raw_device().clone()
 }

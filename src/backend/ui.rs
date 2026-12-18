@@ -1,12 +1,13 @@
 use arboard::Clipboard;
 use log::error;
-use ruffle_core::backend::ui::{FullscreenError, MouseCursor, UiBackend};
+use ruffle_core::backend::ui::{
+    DialogResultFuture, FileFilter, FontDefinition, FullscreenError, LanguageIdentifier, MouseCursor,
+    MultiDialogResultFuture, UiBackend, US_ENGLISH,
+};
+use ruffle_core::font::FontQuery;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
-
-const UNSUPPORTED_CONTENT_MESSAGE: &str = "\
-This content requires ActionScript 3, which Ruffle doesn't support yet.
-Interactivity will be missing or limited.";
+use url::Url;
 
 const DOWNLOAD_FAILED_MESSAGE: &str = "Ruffle failed to open or download this file.";
 
@@ -80,11 +81,7 @@ impl UiBackend for RetroUiBackend {
         todo!()
     }
 
-    fn display_unsupported_message(&self) {
-        self.queue_message(UNSUPPORTED_CONTENT_MESSAGE, 3000, log::Level::Warn);
-    }
-
-    fn display_root_movie_download_failed_message(&self) {
+    fn display_root_movie_download_failed_message(&self, _invalid_swf: bool, _fetched_error: String) {
         self.queue_message(DOWNLOAD_FAILED_MESSAGE, 3000, log::Level::Warn);
     }
 
@@ -96,7 +93,37 @@ impl UiBackend for RetroUiBackend {
         todo!("Open RetroArch's virtual keyboard");
     }
 
-    fn language(&self) -> &ruffle_core::backend::ui::LanguageIdentifier {
-        todo!()
+    fn close_virtual_keyboard(&self) {}
+
+    fn language(&self) -> LanguageIdentifier {
+        // shortcut: always US English, ask RETRO_ENVIRONMENT_GET_LANGUAGE once localized content matters
+        US_ENGLISH.clone()
+    }
+
+    fn display_unsupported_video(&self, url: Url) {
+        self.queue_message(&format!("Ruffle can't play this video: {url}"), 3000, log::Level::Warn);
+    }
+
+    // The default_font feature's embedded font covers device text.
+    fn load_device_font(&self, _query: &FontQuery, _register: &mut dyn FnMut(FontDefinition)) {}
+
+    fn sort_device_fonts(&self, _query: &FontQuery, _register: &mut dyn FnMut(FontDefinition)) -> Vec<FontQuery> {
+        Vec::new()
+    }
+
+    fn display_file_open_dialog(&mut self, _filters: Vec<FileFilter>) -> Option<DialogResultFuture> {
+        todo!("File open dialog")
+    }
+
+    fn display_file_open_dialog_multiple(&mut self, _filters: Vec<FileFilter>) -> Option<MultiDialogResultFuture> {
+        todo!("Multi-file open dialog")
+    }
+
+    fn display_file_save_dialog(&mut self, _file_name: String, _title: String) -> Option<DialogResultFuture> {
+        todo!("File save dialog")
+    }
+
+    fn close_file_dialog(&mut self) {
+        todo!("Close file dialog")
     }
 }

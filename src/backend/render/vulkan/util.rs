@@ -1,7 +1,6 @@
 use std::ffi::CStr;
 use std::fmt::{Debug, Formatter};
 
-use ash::extensions::ext::DebugUtils;
 use ash::vk;
 use ash::vk::{DebugUtilsObjectNameInfoEXT, ExtensionProperties, Handle, LayerProperties};
 use ruffle_render_wgpu::descriptors::Descriptors;
@@ -185,6 +184,8 @@ pub unsafe fn create_descriptors(
             .ok_or(anyhow::anyhow!("Failed to expose physical device {gpu:?}"))?
     };
 
+    let (limits, features) = required_limits(&adapter.capabilities.limits, adapter.features);
+
     let open_device = unsafe {
         let device_extensions = adapter.adapter.required_device_extensions(adapter.features);
 
@@ -192,11 +193,13 @@ pub unsafe fn create_descriptors(
         profiling::scope!("wgpu::ExposedAdapter<Vulkan>::device_from_raw");
         adapter.adapter.device_from_raw(
             ash::Device::load(shared_instance.raw_instance().fp_v1_0(), device),
-            false,
+            Some(Box::new(|| {})), // The frontend owns the VkDevice.
             &device_extensions,
             adapter.features,
-            0,                       // TODO: Add interface.queue_family_index()
-            interface.queue_index(), // wgpu assumes this to be 0
+            &limits,
+            &Default::default(),
+            interface.queue_index(), // libretro_vulkan.h's queue_index is the queue family.
+            0,
         )?
     };
 
@@ -205,7 +208,6 @@ pub unsafe fn create_descriptors(
         profiling::scope!("wgpu::Instance::create_adapter_from_hal");
         instance.create_adapter_from_hal(adapter)
     };
-    let (limits, features) = required_limits(&adapter);
     let (device, queue) = unsafe {
         #[cfg(feature = "profiler")]
         profiling::scope!("wgpu::Adapter::create_device_from_hal");
@@ -213,14 +215,14 @@ pub unsafe fn create_descriptors(
             open_device,
             &wgpu::DeviceDescriptor {
                 label: Some("Ruffle-Selected Device"),
-                features,
-                limits,
+                required_features: features,
+                required_limits: limits,
+                ..Default::default()
             },
-            None,
         )?
     };
 
     #[cfg(feature = "profiler")]
     profiling::scope!("Descriptors::new");
-    Ok(Descriptors::new(adapter, device, queue))
+    Ok(Descriptors::new(instance.clone(), adapter, device, queue))
 }

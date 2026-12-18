@@ -1,3 +1,4 @@
+use std::any::Any;
 use std::error::Error;
 use std::panic;
 use std::path::Path;
@@ -5,7 +6,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use euclid::Vector2D;
-use futures::executor::block_on;
 use libretro::{
     Core, CoreEventConfig, Environment, ExtendedMessage, FrameTime, GameGeometry, GameInfo, HwContextType,
     KeyboardEvent, LogLevel, MessageTarget, PixelFormat, Runtime, SystemAvInfo, SystemInfo, SystemTiming,
@@ -18,19 +18,16 @@ use profiling;
 
 #[cfg(feature = "profiler")]
 use profiling::tracy_client;
-use ruffle_core::backend::navigator::NullNavigatorBackend;
 use ruffle_core::backend::storage::MemoryStorageBackend;
 use ruffle_core::config::Letterbox;
-use ruffle_core::tag_utils::SwfMovie;
-use ruffle_core::{LoadBehavior, Player, PlayerBuilder, PlayerEvent};
+use ruffle_core::tag_utils::SwfMovieData;
+use ruffle_core::{FloatDuration, LoadBehavior, Player, PlayerBuilder, PlayerEvent};
 use ruffle_render::backend::ViewportDimensions;
 use ruffle_video_software::backend::SoftwareVideoBackend;
 use thiserror::Error as ThisError;
 
 use crate::backend::audio::RetroAudioBackend;
 use crate::backend::log::RetroLogBackend;
-use crate::backend::navigator::RetroNavigatorBackend;
-use crate::backend::render::opengl::OpenGlWgpuRenderBackend;
 use crate::backend::render::vulkan::render_interface::get_hw_render_interface_vulkan;
 use crate::backend::render::vulkan::VulkanWgpuRenderBackend;
 use crate::backend::render::HardwareRenderError::UnsupportedHardwareContext;
@@ -212,7 +209,7 @@ impl Core for Ruffle {
                 #[cfg(feature = "profiler")]
                 profiling::scope!("Player::tick");
 
-                player.tick((delta as f64) / 1000.0);
+                player.tick(FloatDuration::from_millis((delta as f64) / 1000.0));
                 // Ruffle wants milliseconds, we have microseconds.
             }
 
@@ -337,7 +334,7 @@ impl Ruffle {
         // TODO: log the game's name to the profiler with Span.emit_value
 
         let buffer = game.data.ok_or(CoreError::NoGameProvided)?;
-        let movie = SwfMovie::from_data(buffer, "http://localhost".to_string(), None)
+        let movie = SwfMovieData::from_data(buffer, "http://localhost".to_string(), None, None)
             .ok()
             .ok_or(CoreError::FailedToLoadSwf)?;
 
@@ -366,12 +363,10 @@ impl Ruffle {
             .with_ui(RetroUiBackend::new(self.ui_messages.clone()))
             .with_log(RetroLogBackend::new())
             .with_audio(RetroAudioBackend::new(2, self.config.sample_rate))
-            //.with_navigator(RetroNavigatorBackend::new())
             .with_video(SoftwareVideoBackend::new())
             .with_autoplay(self.config.autoplay)
             .with_letterbox(self.config.letterbox)
             .with_max_execution_duration(self.config.max_execution_duration)
-            .with_warn_on_unsupported_content(self.config.warn_on_unsupported_content)
             .with_viewport_dimensions(dimensions.width, dimensions.height, dimensions.scale_factor)
             .with_fullscreen(true)
             .with_load_behavior(self.config.load_behavior)
@@ -383,9 +378,9 @@ impl Ruffle {
                     .vfs
                     .ok_or(StorageError::FailedToGetInterface(VFS_INTERFACE_VERSION))?;
 
-                builder.with_storage(RetroVfsStorageBackend::new(Path::new(&base_path), vfs)?)
+                builder.with_storage(Box::new(RetroVfsStorageBackend::new(Path::new(&base_path), vfs)?))
             }
-            None => builder.with_storage(MemoryStorageBackend::new()),
+            None => builder.with_storage(Box::new(MemoryStorageBackend::new())),
         };
 
         // Renderer not initialized here, because we can't do so
@@ -423,13 +418,6 @@ impl Ruffle {
             .get_variable("ruffle_msaa")
             .and_then(|s| s.parse::<u8>().ok())
             .unwrap_or(defaults::MSAA);
-
-        self.config.warn_on_unsupported_content =
-            match env.get_variable("ruffle_warn_on_unsupported_content").as_deref() {
-                Some("true") => true,
-                Some("false") => false,
-                _ => defaults::WARN_ON_UNSUPPORTED_CONTENT,
-            };
 
         self.config.file_access_policy = match env.get_variable("ruffle_file_access_policy").as_deref() {
             Some("never") => FileAccessPolicy::Never,
@@ -481,15 +469,11 @@ impl Ruffle {
         debug!("retro_keyboard_callback_fn(down = {down}, keycode = {keycode:?}, character = {character}, key_modifiers = {key_modifiers:?})");
         #[cfg(feature = "profiler")]
         profiling::scope!("retro_keyboard_callback::callback");
-        let event = match (down, keycode) {
-            (true, keycode) => PlayerEvent::KeyDown {
-                key_code: util::keyboard::to_key_code(keycode),
-                key_char: None,
-            },
-            (false, keycode) => PlayerEvent::KeyUp {
-                key_code: util::keyboard::to_key_code(keycode),
-                key_char: None,
-            },
+        let key = util::keyboard::to_key_descriptor(keycode, key_modifiers);
+        let event = if down {
+            PlayerEvent::KeyDown { key }
+        } else {
+            PlayerEvent::KeyUp { key }
         };
 
         self.queued_events.push_back(event);
@@ -515,9 +499,7 @@ impl Ruffle {
             | HwContextType::OpenGlEs2
             | HwContextType::OpenGlEs3
             | HwContextType::OpenGlCore
-            | HwContextType::OpenGlEsVersion => {
-                builder.with_renderer(block_on(OpenGlWgpuRenderBackend::new(runtime, &av_info.geometry))?)
-            }
+            | HwContextType::OpenGlEsVersion => todo!("OpenGL rendering"),
             HwContextType::Vulkan => {
                 let render_interface = get_hw_render_interface_vulkan(&mut runtime.environment())?;
                 builder.with_renderer(VulkanWgpuRenderBackend::new(&av_info.geometry, &render_interface)?)
@@ -555,6 +537,7 @@ impl Ruffle {
                 x: new_mouse_state.position.x as f64,
                 y: new_mouse_state.position.y as f64,
                 button: new_button,
+                index: None,
             }),
             (Some(old_button), Some(new_button)) if old_button != new_button => {
                 self.queued_events.push_back(PlayerEvent::MouseUp {
@@ -567,16 +550,16 @@ impl Ruffle {
                     x: new_mouse_state.position.x as f64,
                     y: new_mouse_state.position.y as f64,
                     button: new_button,
+                    index: None,
                 });
             }
             _ => {}
         };
 
-        for e in &self.queued_events {
-            player.handle_event(*e);
+        for e in self.queued_events.drain(..) {
+            player.handle_event(e);
         }
 
-        self.queued_events.clear();
         self.mouse_state = new_mouse_state;
     }
 
@@ -598,8 +581,7 @@ impl Ruffle {
     fn send_audio(player: &mut Player, runtime: &Runtime<'_>) {
         #[cfg(feature = "profiler")]
         profiling::scope!("retro_run::handle_audio");
-        let audio = player
-            .audio()
+        let audio = (player.audio() as &dyn Any)
             .downcast_ref::<RetroAudioBackend>()
             .expect("Unexpected AudioBackend implementation");
 

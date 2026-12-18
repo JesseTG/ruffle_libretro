@@ -2,15 +2,15 @@ use std::ffi::{c_char, c_uint, c_void, CStr};
 use std::fmt::Debug;
 
 use anyhow::{anyhow, bail};
-use ash::extensions::ext::DebugUtils;
-use ash::extensions::khr::Surface;
-use ash::vk::{self, DeviceCreateInfo, DeviceQueueCreateInfo, QueueFamilyProperties, QueueFlags, StaticFn, SurfaceKHR};
+use ash::khr::surface;
+use ash::vk::{self, DeviceCreateInfo, DeviceQueueCreateInfo, QueueFamilyProperties, QueueFlags, SurfaceKHR};
 use ash::vk::{ApplicationInfo, PFN_vkGetInstanceProcAddr};
+use ash::StaticFn;
 use libretro::{Environment, HwRenderContextNegotiationInterfaceType};
 use log::{debug, error, info, log_enabled, warn};
 use thiserror::Error as ThisError;
+use wgpu::InstanceFlags;
 use wgpu_hal::api::Vulkan;
-use wgpu_hal::InstanceFlags;
 
 use crate::backend::render::vulkan::global;
 use crate::backend::render::vulkan::util::{PropertiesFormat, QueueFamilies, Queues};
@@ -47,14 +47,14 @@ pub enum VulkanNegotiationError {
 /// (See the git blame for this line for details.)
 const APPLICATION_NAME: &[u8] = b"ruffle_libretro\0";
 
-unsafe extern "C" fn get_application_info() -> *const ApplicationInfo {
+unsafe extern "C" fn get_application_info() -> *const ApplicationInfo<'static> {
     debug!("get_application_info()");
     #[cfg(feature = "profiler")]
     profiling::scope!("retro_hw_render_context_negotiation_interface_vulkan::get_application_info");
 
     if global::APPLICATION_INFO.is_none() {
         global::APPLICATION_INFO = Some(
-            ApplicationInfo::builder()
+            ApplicationInfo::default()
                 .api_version(vk::API_VERSION_1_3)
                 .application_name(CStr::from_ptr(APPLICATION_NAME.as_ptr() as *const c_char))
                 .application_version(vk::make_api_version(
@@ -62,8 +62,7 @@ unsafe extern "C" fn get_application_info() -> *const ApplicationInfo {
                     built_info::PKG_VERSION_MAJOR.parse().unwrap(),
                     built_info::PKG_VERSION_MINOR.parse().unwrap(),
                     built_info::PKG_VERSION_PATCH.parse().unwrap(),
-                ))
-                .build(),
+                )),
         );
     }
 
@@ -128,18 +127,17 @@ unsafe fn create_instance_impl(
         InstanceFlags::empty()
     };
 
-    let required_instance_extensions = VulkanInstance::required_extensions(&entry, driver_api_version, flags)?;
+    let required_instance_extensions = VulkanInstance::desired_extensions(&entry, driver_api_version, flags)?;
     // This function will strip unsupported instance extensions,
     // so we don't need to check for them ourselves.
 
     let required_instance_extensions_ptr: Vec<*const c_char> =
         required_instance_extensions.iter().map(|c| c.as_ptr()).collect();
 
-    let instance_create_info = vk::InstanceCreateInfo::builder()
+    let instance_create_info = vk::InstanceCreateInfo::default()
         .application_info(app)
         .enabled_extension_names(&required_instance_extensions_ptr)
-        .enabled_layer_names(&[])
-        .build();
+        .enabled_layer_names(&[]);
 
     let vk_instance = {
         #[cfg(feature = "profiler")]
@@ -168,7 +166,7 @@ unsafe fn create_instance_impl(
 
     #[cfg(debug_assertions)]
     {
-        global::DEBUG_UTILS = Some(ash::extensions::ext::DebugUtils::new(&entry, &ash_instance));
+        global::DEBUG_UTILS = Some(ash::ext::debug_utils::Instance::new(&entry, &ash_instance));
     }
 
     let instance = unsafe {
@@ -179,11 +177,13 @@ unsafe fn create_instance_impl(
             ash_instance,
             driver_api_version,
             get_android_sdk_version()?,
+            None,
             required_instance_extensions,
             flags,
+            Default::default(),
             has_nv_optimus,
-            None,
-            // None indicates that wgpu is *not* responsible for destroying the VkInstance
+            Some(Box::new(|| {})),
+            // A drop callback means wgpu is *not* responsible for destroying the VkInstance
             // (in this case, that falls on the libretro frontend)
         )?
     };
@@ -311,8 +311,8 @@ unsafe fn create_device2_impl(
         None
     } else {
         #[cfg(feature = "profiler")]
-        profiling::scope!("ash::extensions::khr::Surface::new");
-        Some(Surface::new(&entry, &instance))
+        profiling::scope!("ash::khr::surface::Instance::new");
+        Some(surface::Instance::new(&entry, &instance))
     };
 
     // We need to select queues manually because
@@ -481,7 +481,7 @@ fn select_queue_families(
     physical_device: vk::PhysicalDevice,
     instance: &ash::Instance,
     surface: vk::SurfaceKHR,
-    surface_fn: &ash::extensions::khr::Surface,
+    surface_fn: &surface::Instance,
 ) -> anyhow::Result<QueueFamilies> {
     #[cfg(feature = "profiler")]
     profiling::scope!("negotiation::select_queue_families");
@@ -573,15 +573,13 @@ fn create_logical_device(
     #[cfg(feature = "profiler")]
     profiling::scope!("negotiation::create_logical_device");
 
-    let queue_create_info = DeviceQueueCreateInfo::builder()
+    let queue_create_info = DeviceQueueCreateInfo::default()
         .queue_family_index(queue_families.queue_family_index())
-        .queue_priorities(&[1.0f32]) //  The core is free to set its own queue priorities.
-        .build();
+        .queue_priorities(&[1.0f32]); //  The core is free to set its own queue priorities.
 
     let mut physical_device_vulkan_12_features = vk::PhysicalDeviceVulkan12Features::default();
-    let mut physical_device_features2 = vk::PhysicalDeviceFeatures2::builder()
-        .push_next(&mut physical_device_vulkan_12_features)
-        .build();
+    let mut physical_device_features2 =
+        vk::PhysicalDeviceFeatures2::default().push_next(&mut physical_device_vulkan_12_features);
 
     unsafe {
         instance.get_physical_device_features2(physical_device, &mut physical_device_features2);
@@ -592,10 +590,9 @@ fn create_logical_device(
 
     let presentation_queue_create_info = match queue_families {
         QueueFamilies::Split { present, .. } => {
-            DeviceQueueCreateInfo::builder()
+            DeviceQueueCreateInfo::default()
                 .queue_family_index(present.1)
                 .queue_priorities(&[1.0f32]) //  The core is free to set its own queue priorities.
-                .build()
         }
         _ => queue_create_info,
     };
@@ -606,13 +603,11 @@ fn create_logical_device(
         _ => &queue_create_infos[0..1],
     };
 
-    let device_create_info = DeviceCreateInfo::builder()
+    let device_create_info = DeviceCreateInfo::default()
         .queue_create_infos(queue_create_infos)
         .push_next(&mut physical_device_vulkan_12_features)
-        .enabled_extension_names(&[])
-        .enabled_layer_names(&[])
         // .flags(DeviceCreateFlags) VkDeviceCreateFlags is empty, currently reserved
-        .build();
+        .enabled_extension_names(&[]);
 
     Ok(create_device_wrapper(&device_create_info))
 }

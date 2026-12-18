@@ -18,7 +18,7 @@ pub const RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN: c_int = 0;
 pub struct retro_vulkan_image {
     pub image_view: vk::ImageView,
     pub image_layout: vk::ImageLayout,
-    pub create_info: vk::ImageViewCreateInfo,
+    pub create_info: vk::ImageViewCreateInfo<'static>,
 }
 
 pub type retro_vulkan_set_image_t = Option<
@@ -40,7 +40,7 @@ pub type retro_vulkan_unlock_queue_t = Option<unsafe extern "C" fn(handle: *mut 
 pub type retro_vulkan_set_signal_semaphore_t =
     Option<unsafe extern "C" fn(handle: *mut c_void, semaphore: vk::Semaphore)>;
 
-pub type retro_vulkan_get_application_info_t = Option<unsafe extern "C" fn() -> *const vk::ApplicationInfo>;
+pub type retro_vulkan_get_application_info_t = Option<unsafe extern "C" fn() -> *const vk::ApplicationInfo<'static>>;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]

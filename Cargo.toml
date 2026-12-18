@@ -12,27 +12,25 @@ crate_type = ["cdylib"]
 [dependencies]
 anyhow = "1.0.71"
 arboard = "3.2.0"
-ash = "0.37.1"
+ash = "0.38.0"
 env_logger = { version = "0.10.0", default-features = false, features = ["regex"] }
 euclid = "0.22.7"
-futures = "0.3.28"
-isahc = "1.7.2"
 libretro = { package = "libretro-core", git = "https://github.com/JesseTG/libretro-core-rs", branch = "jtg/negotiation-subtype-keyboard-reentrancy", default-features = false }
 log = { version = "0.4.17", features = ["std"] }
 profiling = { version = "1.0", features = ["tracy-client"], optional = true }
-ruffle_core = { git = "https://github.com/ruffle-rs/ruffle", rev = "7830a82", features = ["audio", "lzma", "mp3", "nellymoser"] }
-ruffle_render = { git = "https://github.com/ruffle-rs/ruffle", rev = "7830a82", features = ["tessellator"] }
-ruffle_video_software = { git = "https://github.com/ruffle-rs/ruffle", rev = "7830a82" }
-ruffle_render_wgpu = { git = "https://github.com/ruffle-rs/ruffle", rev = "7830a82", features = ["render_debug_labels"] }
+ruffle_core = { git = "https://github.com/ruffle-rs/ruffle", rev = "99fd3d0fe77c5ea7884e30e00183d4f16f2f0111", features = ["audio", "default_font", "lzma", "mp3", "nellymoser"] }
+ruffle_render = { git = "https://github.com/ruffle-rs/ruffle", rev = "99fd3d0fe77c5ea7884e30e00183d4f16f2f0111", features = ["tessellator"] }
+ruffle_video_software = { git = "https://github.com/ruffle-rs/ruffle", rev = "99fd3d0fe77c5ea7884e30e00183d4f16f2f0111" }
+ruffle_render_wgpu = { git = "https://github.com/ruffle-rs/ruffle", rev = "99fd3d0fe77c5ea7884e30e00183d4f16f2f0111", features = ["render_debug_labels"] }
 thiserror = "1.0.38"
+# Ruffle logs through tracing; this forwards its events to the frontend's log.
+tracing = { version = "0.1", features = ["log"] }
 tracy-client = "0.15.1"
 tracy-client-sys = {version = "0.20.0", features = ["manual-lifetime", "delayed-init"]}
 url = "2.3.1"
-webbrowser = "0.8.2"
-wgpu = { version = "0.16", features = [ "angle", "expose-ids" ] }
-wgpu-core = { version = "0.16" }
-wgpu-hal = { version = "0.16", features = ["gles", "vulkan"] }
-wgpu-types = { version = "0.16" }
+wgpu = { version = "30.0.2", features = [ "angle" ] }
+wgpu-core = { version = "30.0.2" }
+wgpu-hal = { version = "30.0.2", features = ["gles", "vulkan"] }
 
 [features]
 default = []
