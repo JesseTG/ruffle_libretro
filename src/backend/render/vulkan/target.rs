@@ -5,8 +5,9 @@ use ash::vk;
 use profiling;
 use ruffle_render_wgpu::target::RenderTarget;
 use ruffle_render_wgpu::target::RenderTargetFrame;
-use rust_libretro_sys::retro_vulkan_image;
 use wgpu_core::api::Vulkan;
+
+use super::ffi::retro_vulkan_image;
 
 type Error = Box<dyn std::error::Error>;
 

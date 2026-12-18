@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::error::Error;
 use std::sync::Arc;
 
-use gc_arena::MutationContext;
+use libretro::GameGeometry;
 use log::{debug, warn};
 use ruffle_core::swf::Glyph;
 use ruffle_core::Color;
@@ -15,14 +15,15 @@ use ruffle_render::quality::StageQuality;
 use ruffle_render::shape_utils::DistilledShape;
 use ruffle_render_wgpu::backend::WgpuRenderBackend;
 use ruffle_render_wgpu::descriptors::Descriptors;
-use rust_libretro_sys::{retro_game_geometry, retro_hw_render_interface_vulkan};
 use wgpu_hal::api::Vulkan;
 
 use crate::backend::render::vulkan::render_interface::VulkanRenderInterface;
 
+use self::ffi::retro_hw_render_interface_vulkan;
 use self::target::RetroTextureTarget;
 use self::util::create_descriptors;
 
+pub mod ffi;
 mod global;
 pub mod negotiation;
 pub mod render_interface;
@@ -37,7 +38,7 @@ pub struct VulkanWgpuRenderBackend {
 
 impl VulkanWgpuRenderBackend {
     pub fn new(
-        geometry: &retro_game_geometry,
+        geometry: &GameGeometry,
         hw_render: &retro_hw_render_interface_vulkan,
     ) -> Result<Self, Box<dyn Error>> {
         #[cfg(feature = "profiler")]

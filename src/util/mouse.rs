@@ -1,7 +1,6 @@
 use euclid::{vec2, Point2D, Vector2D};
+use libretro::{GameGeometry, MouseAxis, MouseButton as RetroMouseButton, MouseWheel, Runtime};
 use ruffle_core::events::{MouseButton, MouseWheelDelta};
-use rust_libretro::contexts::RunContext;
-use rust_libretro_sys::*;
 
 use super::math::Pixels;
 
@@ -14,14 +13,14 @@ pub struct MouseState {
 }
 
 impl MouseState {
-    pub fn from_context(&self, geometry: &retro_game_geometry, ctx: &RunContext) -> Self {
-        let mouse_dx = ctx.get_input_state(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X);
-        let mouse_dy = ctx.get_input_state(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y);
-        let mouse_left_button = ctx.get_input_state(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT) != 0;
-        let mouse_right_button = ctx.get_input_state(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_RIGHT) != 0;
-        let mouse_middle_button = ctx.get_input_state(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_MIDDLE) != 0;
-        let mouse_wheel_down = ctx.get_input_state(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_WHEELDOWN) != 0;
-        let mouse_wheel_up = ctx.get_input_state(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_WHEELUP) != 0;
+    pub fn from_context(&self, geometry: &GameGeometry, runtime: &Runtime<'_>) -> Self {
+        let mouse_dx = runtime.mouse_axis(0u32, MouseAxis::X);
+        let mouse_dy = runtime.mouse_axis(0u32, MouseAxis::Y);
+        let mouse_left_button = runtime.mouse_button_pressed(0u32, RetroMouseButton::Left);
+        let mouse_right_button = runtime.mouse_button_pressed(0u32, RetroMouseButton::Right);
+        let mouse_middle_button = runtime.mouse_button_pressed(0u32, RetroMouseButton::Middle);
+        let mouse_wheel_down = runtime.mouse_wheel_moved(0u32, MouseWheel::Down);
+        let mouse_wheel_up = runtime.mouse_wheel_moved(0u32, MouseWheel::Up);
 
         let screen_size = Point2D::<i16, Pixels>::new(geometry.base_width as i16, geometry.base_height as i16);
         let delta = vec2(mouse_dx, mouse_dy);

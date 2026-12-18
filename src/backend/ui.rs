@@ -1,11 +1,8 @@
 use arboard::Clipboard;
-use log::{error, warn, info};
+use log::error;
 use ruffle_core::backend::ui::{FullscreenError, MouseCursor, UiBackend};
-use rust_libretro::environment;
-use rust_libretro::sys::{retro_environment_t, retro_log_level, retro_message_target, retro_message_type};
-use rust_libretro::types::MessageProgress;
-use std::cell::Cell;
-use std::sync::Arc;
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex, PoisonError};
 
 const UNSUPPORTED_CONTENT_MESSAGE: &str = "\
 This content requires ActionScript 3, which Ruffle doesn't support yet.
@@ -13,21 +10,46 @@ Interactivity will be missing or limited.";
 
 const DOWNLOAD_FAILED_MESSAGE: &str = "Ruffle failed to open or download this file.";
 
+/// A message for the frontend to show.
+#[derive(Clone, Debug)]
+pub struct UiMessage {
+    pub text: String,
+    /// In milliseconds.
+    pub duration: u32,
+    pub level: log::Level,
+}
+
+/// The messages that the core has yet to give the frontend.
+///
+/// `libretro-core` lends the environment callback to the core, one frontend call at a time,
+/// so the player's backend has to leave its messages here.
+pub type UiMessageQueue = Arc<Mutex<VecDeque<UiMessage>>>;
+
 pub struct RetroUiBackend {
     clipboard: Clipboard,
     cursor_visible: bool,
     cursor: MouseCursor,
-    environment: Arc<Cell<retro_environment_t>>,
+    messages: UiMessageQueue,
 }
 
 impl RetroUiBackend {
-    pub fn new(environment: Arc<Cell<retro_environment_t>>) -> Self {
+    pub fn new(messages: UiMessageQueue) -> Self {
         Self {
             clipboard: Clipboard::new().unwrap(),
             cursor_visible: true,
             cursor: MouseCursor::Arrow,
-            environment,
+            messages,
         }
+    }
+
+    fn queue_message(&self, text: &str, duration: u32, level: log::Level) {
+        let mut messages = self.messages.lock().unwrap_or_else(PoisonError::into_inner);
+
+        messages.push_back(UiMessage {
+            text: text.to_string(),
+            duration,
+            level,
+        });
     }
 }
 
@@ -59,63 +81,15 @@ impl UiBackend for RetroUiBackend {
     }
 
     fn display_unsupported_message(&self) {
-        let result = unsafe {
-            environment::set_message_ext(
-                self.environment.get(),
-                UNSUPPORTED_CONTENT_MESSAGE,
-                3000,
-                0,
-                retro_log_level::RETRO_LOG_WARN,
-                retro_message_target::RETRO_MESSAGE_TARGET_ALL,
-                retro_message_type::RETRO_MESSAGE_TYPE_NOTIFICATION,
-                MessageProgress::Indeterminate,
-            )
-        };
-
-        if let Err(e) = result {
-            warn!("{}", UNSUPPORTED_CONTENT_MESSAGE);
-            warn!("RETRO_ENVIRONMENT_SET_MESSAGE_EXT failed: {e}");
-        }
+        self.queue_message(UNSUPPORTED_CONTENT_MESSAGE, 3000, log::Level::Warn);
     }
 
     fn display_root_movie_download_failed_message(&self) {
-        let result = unsafe {
-            environment::set_message_ext(
-                self.environment.get(),
-                DOWNLOAD_FAILED_MESSAGE,
-                3000,
-                0,
-                retro_log_level::RETRO_LOG_WARN,
-                retro_message_target::RETRO_MESSAGE_TARGET_ALL,
-                retro_message_type::RETRO_MESSAGE_TYPE_NOTIFICATION,
-                MessageProgress::Indeterminate,
-            )
-        };
-
-        if let Err(e) = result {
-            warn!("{}", DOWNLOAD_FAILED_MESSAGE);
-            warn!("RETRO_ENVIRONMENT_SET_MESSAGE_EXT failed: {e}");
-        }
+        self.queue_message(DOWNLOAD_FAILED_MESSAGE, 3000, log::Level::Warn);
     }
 
     fn message(&self, message: &str) {
-        let result = unsafe {
-            environment::set_message_ext(
-                self.environment.get(),
-                message,
-                1000,
-                0,
-                retro_log_level::RETRO_LOG_INFO,
-                retro_message_target::RETRO_MESSAGE_TARGET_ALL,
-                retro_message_type::RETRO_MESSAGE_TYPE_NOTIFICATION,
-                MessageProgress::Indeterminate,
-            )
-        };
-
-        if let Err(e) = result {
-            info!("{}", message);
-            warn!("RETRO_ENVIRONMENT_SET_MESSAGE_EXT failed: {e}");
-        }
+        self.queue_message(message, 1000, log::Level::Info);
     }
 
     fn open_virtual_keyboard(&self) {

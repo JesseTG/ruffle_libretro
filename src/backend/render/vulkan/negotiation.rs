@@ -1,25 +1,27 @@
 use std::ffi::{c_char, c_uint, c_void, CStr};
 use std::fmt::Debug;
 
+use anyhow::{anyhow, bail};
 use ash::extensions::ext::DebugUtils;
 use ash::extensions::khr::Surface;
 use ash::vk::{self, DeviceCreateInfo, DeviceQueueCreateInfo, QueueFamilyProperties, QueueFlags, StaticFn, SurfaceKHR};
 use ash::vk::{ApplicationInfo, PFN_vkGetInstanceProcAddr};
+use libretro::{Environment, HwRenderContextNegotiationInterfaceType};
 use log::{debug, error, info, log_enabled, warn};
-use rust_libretro::anyhow::{self, anyhow, bail};
-use rust_libretro::contexts::LoadGameContext;
-
-use rust_libretro_sys::{
-    retro_vulkan_context, retro_vulkan_create_device_wrapper_t, retro_vulkan_create_instance_wrapper_t,
-};
 use thiserror::Error as ThisError;
 use wgpu_hal::api::Vulkan;
 use wgpu_hal::InstanceFlags;
 
 use crate::backend::render::vulkan::global;
 use crate::backend::render::vulkan::util::{PropertiesFormat, QueueFamilies, Queues};
+use crate::backend::render::HardwareRenderError;
 use crate::built_info;
 
+use super::ffi::{
+    retro_hw_render_context_negotiation_interface_vulkan, retro_vulkan_context, retro_vulkan_create_device_wrapper_t,
+    retro_vulkan_create_instance_wrapper_t, RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN,
+    RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN_VERSION,
+};
 use super::util::{get_android_sdk_version, QueueFamily, VulkanInstance};
 
 #[derive(ThisError, Debug)]
@@ -615,16 +617,38 @@ fn create_logical_device(
     Ok(create_device_wrapper(&device_create_info))
 }
 
-pub fn enable(ctx: &mut LoadGameContext) -> anyhow::Result<()> {
-    unsafe {
-        ctx.enable_hw_render_negotiation_interface_vulkan(
-            Some(get_application_info),
-            Some(create_device),
-            None,
-            Some(create_instance),
-            Some(create_device2),
-        )?;
-        debug!("Enabled retro_hw_render_context_negotiation_interface_vulkan");
-        Ok(())
+static INTERFACE: retro_hw_render_context_negotiation_interface_vulkan =
+    retro_hw_render_context_negotiation_interface_vulkan {
+        interface_type: RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN,
+        interface_version: RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN_VERSION,
+        get_application_info: Some(get_application_info),
+        create_device: Some(create_device),
+        destroy_device: None,
+        create_instance: Some(create_instance),
+        create_device2: Some(create_device2),
+    };
+
+pub fn enable(env: &mut Environment<'_>) -> anyhow::Result<()> {
+    // A frontend that calls `create_instance` and `create_device2` also answers this query.
+    match env.hw_render_context_negotiation_interface_support(HwRenderContextNegotiationInterfaceType::Vulkan) {
+        Some(version) if version >= RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN_VERSION => {}
+        Some(version) => bail!(
+            "`create_instance` and `create_device2` require support for version 2 of the \
+             Vulkan context negotiation interface but the frontend only supports version {version}"
+        ),
+        None => bail!(
+            "`create_instance` and `create_device2` require support for version 2 of the \
+             Vulkan context negotiation interface"
+        ),
+    };
+
+    // SAFETY: `INTERFACE` is version 2 of the struct that `libretro_vulkan.h` declares.
+    if !unsafe { env.set_hw_render_context_negotiation_interface_subtype(&INTERFACE) } {
+        Err(HardwareRenderError::FailedToSetNegotiationInterface(
+            HwRenderContextNegotiationInterfaceType::Vulkan,
+        ))?;
     }
+
+    debug!("Enabled retro_hw_render_context_negotiation_interface_vulkan");
+    Ok(())
 }

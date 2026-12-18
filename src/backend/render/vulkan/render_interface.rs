@@ -1,10 +1,46 @@
 use std::ffi::c_void;
 
 use ash::vk;
-use rust_libretro_sys::{retro_hw_render_interface_vulkan, retro_vulkan_image};
+use libretro::{Environment, HwRenderInterfaceType};
 use thiserror::Error as ThisError;
 
+use crate::backend::render::HardwareRenderError;
+
+use super::ffi::{retro_hw_render_interface_vulkan, retro_vulkan_image, RETRO_HW_RENDER_INTERFACE_VULKAN_VERSION};
+
 use self::VulkanRenderInterfaceError::*;
+
+/// Copies the frontend's Vulkan render interface, which exists while the hardware context does.
+pub fn get_hw_render_interface_vulkan(
+    env: &mut Environment<'_>,
+) -> Result<retro_hw_render_interface_vulkan, HardwareRenderError> {
+    let interface = env
+        .hw_render_interface()
+        .ok_or(HardwareRenderError::FailedToGetRenderInterface(
+            HwRenderInterfaceType::Vulkan,
+        ))?;
+
+    match interface.interface_type() {
+        HwRenderInterfaceType::Vulkan => {}
+        other => Err(HardwareRenderError::WrongRenderInterfaceType(
+            HwRenderInterfaceType::Vulkan,
+            other,
+        ))?,
+    };
+
+    let version = interface.interface_version();
+    if version < RETRO_HW_RENDER_INTERFACE_VULKAN_VERSION {
+        // An older interface is a shorter struct.
+        Err(HardwareRenderError::RenderInterfaceTooOld(
+            HwRenderInterfaceType::Vulkan,
+            RETRO_HW_RENDER_INTERFACE_VULKAN_VERSION,
+            version,
+        ))?;
+    }
+
+    // SAFETY: The frontend's Vulkan render interface of this version is a `retro_hw_render_interface_vulkan`.
+    Ok(unsafe { *interface.as_base_ptr().cast::<retro_hw_render_interface_vulkan>() })
+}
 
 #[derive(ThisError, Copy, Clone, Debug)]
 pub enum VulkanRenderInterfaceError {

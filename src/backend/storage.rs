@@ -1,13 +1,8 @@
-use std::cell::Cell;
-use std::ffi::{c_int, CString};
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
 
+use libretro::{VfsFileAccess, VfsFileAccessHints, VfsInterface, VfsStatFlag};
 use log::{debug, error, warn};
 use ruffle_core::backend::storage::StorageBackend;
-use rust_libretro::anyhow;
-use rust_libretro::sys::retro_vfs_interface;
-use rust_libretro::types::{VfsFileOpenFlags, VfsFileOpenHints};
 use thiserror::Error as ThisError;
 
 #[derive(ThisError, Debug)]
@@ -18,24 +13,18 @@ pub enum StorageError {
     #[error("Save data path is invalid Unicode")]
     InvalidUnicodePath,
 
-    #[error("Could not get pointer for VFS operation {0}")]
-    OperationUnavailable(&'static str),
-
-    #[error("Error {0} in calling vfs_mkdir({1})")]
-    MkdirError(c_int, PathBuf),
-
-    #[error("VFS interface was null, did something else reset it?")]
-    InterfaceNull,
+    #[error("Error in calling vfs_mkdir({0})")]
+    MkdirError(PathBuf),
 }
 
 pub struct RetroVfsStorageBackend {
     base_path: PathBuf,
     shared_objects_path: PathBuf,
-    vfs: Arc<Cell<Option<retro_vfs_interface>>>,
+    vfs: VfsInterface,
 }
 
 impl RetroVfsStorageBackend {
-    pub fn new(base_path: &Path, vfs: Arc<Cell<Option<retro_vfs_interface>>>) -> anyhow::Result<Self> {
+    pub fn new(base_path: &Path, vfs: VfsInterface) -> anyhow::Result<Self> {
         let shared_objects_path = base_path.join("SharedObjects");
 
         let result = Self {
@@ -66,16 +55,20 @@ impl RetroVfsStorageBackend {
         self.base_path.join(name.replacen("/#", "/", 1))
     }
 
-    fn ensure_storage_dir(&self, path: &PathBuf) -> anyhow::Result<()> {
-        let cpath = CString::new(path.to_str().ok_or(StorageError::InvalidUnicodePath)?)?;
-        let vfs = self.vfs.get().ok_or(StorageError::InterfaceNull)?;
+    fn ensure_storage_dir(&self, path: &Path) -> anyhow::Result<()> {
+        let path_str = path.to_str().ok_or(StorageError::InvalidUnicodePath)?;
 
-        match unsafe { vfs.mkdir.ok_or(StorageError::OperationUnavailable("mkdir"))?(cpath.as_ptr()) } {
-            0 | -2 => {
-                debug!("Created or using existing storage dir {path:?}");
-                Ok(())
-            } // Success
-            error => Err(StorageError::MkdirError(error, path.clone()))?,
+        // `create_dir` also fails if the directory exists.
+        let exists = self
+            .vfs
+            .stat(path_str)
+            .is_some_and(|metadata| metadata.flags.contains(VfsStatFlag::Directory));
+
+        if exists || self.vfs.create_dir(path_str) {
+            debug!("Created or using existing storage dir {path:?}");
+            Ok(())
+        } else {
+            Err(StorageError::MkdirError(path.to_path_buf()))?
         }
     }
 }
@@ -87,61 +80,38 @@ impl StorageBackend for RetroVfsStorageBackend {
             return None;
         }
 
-        let vfs = self.vfs.get()?;
-        let handle = {
-            let path = CString::new(path.to_str()?).ok()?;
-            let handle = unsafe {
-                vfs.open?(
-                    path.as_ptr(),
-                    VfsFileOpenFlags::READ.bits(),
-                    VfsFileOpenHints::NONE.bits(),
-                )
-            };
-            if handle.is_null() {
-                error!("Failed to open {path:?}");
-                return None;
-            }
-            // Return None if the file doesn't exist or its path is invalid
-            handle
+        let file = self
+            .vfs
+            .open_file(path.to_str()?, VfsFileAccess::Read.into(), VfsFileAccessHints::empty());
+        let Some(mut file) = file else {
+            // The file doesn't exist or its path is invalid
+            error!("Failed to open {path:?}");
+            return None;
         };
 
-        let size = unsafe {
-            match vfs.size.map(|size| size(handle)) {
-                None | Some(-1) => {
-                    // Error, either vfs.size wasn't provided or it returned -1
-                    error!("Failed to get size of {path:?}");
-                    vfs.close?(handle);
-                    return None;
-                    // If vfs.close fails or wasn't provided, not much we can do about it
-                }
-                Some(size) => size,
-            }
+        // An unclosed file is closed when dropped;
+        // if that fails, not much we can do about it
+        let Some(size) = file.size().and_then(|size| usize::try_from(size).ok()) else {
+            error!("Failed to get size of {path:?}");
+            return None;
         };
-        let mut buffer: Vec<u8> = Vec::with_capacity(size as usize);
-        match vfs
-            .read
-            .map(|read| unsafe { read(handle, buffer.as_mut_ptr() as *mut _, size as u64) })
-        {
-            None | Some(-1) => unsafe {
+
+        let mut buffer = vec![0u8; size];
+        match file.read(&mut buffer) {
+            None => {
                 error!("Failed to read from {size}-byte file {path:?}");
-
-                vfs.close?(handle);
-
                 return None;
-                // If vfs.close fails or wasn't provided, not much we can do about it
-            },
+            }
             Some(bytes_read) if bytes_read != size => {
                 warn!("Expected to read {size} bytes from {path:?}, got {bytes_read}");
+                buffer.truncate(bytes_read);
             }
             Some(_) => {} // Success, no action needed
         };
 
-        match vfs.close.map(|close| unsafe { close(handle) }) {
-            Some(0) => {} // Success, no action needed
-            _ => {
-                warn!("Failed to close file handle for {path:?}");
-            }
-        };
+        if !file.close() {
+            warn!("Failed to close file handle for {path:?}");
+        }
 
         Some(buffer)
     }
@@ -151,82 +121,47 @@ impl StorageBackend for RetroVfsStorageBackend {
         if !Self::is_path_allowed(&path) {
             return false;
         }
-        let vfs = match self.vfs.get() {
-            Some(vfs) => vfs,
-            None => return false,
-        };
 
-        if let Some(parent_dir) = path.parent().and_then(|p| Some(PathBuf::from(p))) {
-            if let Err(_) = self.ensure_storage_dir(&parent_dir) {
+        if let Some(parent_dir) = path.parent() {
+            if self.ensure_storage_dir(parent_dir).is_err() {
                 return false;
             }
         }
 
-        let handle = {
-            let path = match path.to_str().and_then(|path| CString::new(path).ok()) {
-                Some(path) => path,
-                None => return false,
-            };
-
-            match vfs.open.map(|open| unsafe {
-                open(
-                    path.as_ptr(),
-                    VfsFileOpenFlags::WRITE.bits(),
-                    VfsFileOpenHints::NONE.bits(),
-                )
-            }) {
-                None => {
-                    error!("open operation not available");
-                    return false;
-                }
-                Some(handle) if handle.is_null() => {
-                    error!("Failed to open {path:?}");
-                    return false;
-                }
-                Some(handle) => handle,
-            }
-            // Return false if the file doesn't exist or its path is invalid
+        let Some(path_str) = path.to_str() else {
+            return false;
         };
 
-        match vfs
-            .write
-            .map(|write| unsafe { write(handle, value.as_ptr() as _, value.len() as u64) })
-        {
+        let file = self
+            .vfs
+            .open_file(path_str, VfsFileAccess::Write.into(), VfsFileAccessHints::empty());
+        let Some(mut file) = file else {
+            // The path is invalid, or the file can't be written
+            error!("Failed to open {path:?}");
+            return false;
+        };
+
+        match file.write(value) {
             None => {
-                error!("write operation not available");
-                vfs.close.map(|close| unsafe { close(handle) });
-                false
-                // If vfs.close fails or wasn't provided, not much we can do about it
-            }
-            Some(-1) => {
                 error!("Failed to write {} bytes to {path:?}", value.len());
-                vfs.close.map(|close| unsafe { close(handle) });
                 false
-                // If vfs.close fails or wasn't provided, not much we can do about it
+                // The file is closed when dropped;
+                // if that fails, not much we can do about it
             }
             Some(_) => {
-                match vfs.close.map(|close| unsafe { close(handle) }) {
-                    Some(0) => {} // Success, no action needed
-                    _ => {
-                        warn!("Failed to close file handle for {path:?}");
-                    }
-                };
+                if !file.close() {
+                    warn!("Failed to close file handle for {path:?}");
+                }
                 true
             }
         }
     }
 
     fn get_size(&self, name: &str) -> Option<usize> {
-        let vfs = self.vfs.get()?;
-        let name = CString::new(name).ok()?;
-        let size = 0i32;
+        // If the file was found and its size successfully queried...
+        let size = self.vfs.stat(name)?.size?;
 
-        if unsafe { vfs.stat?(name.as_ptr(), &size as *const _ as *mut i32) } > 0 {
-            // If the file was found and its size successfully queried...
-            Some(size as usize)
-        } else {
-            None
-        }
+        Some(size as usize)
     }
 
     fn remove_key(&mut self, name: &str) {
@@ -235,21 +170,12 @@ impl StorageBackend for RetroVfsStorageBackend {
             return;
         }
 
-        let path = match path.to_str().and_then(|path| CString::new(path).ok()) {
-            Some(path) => path,
-            None => return,
+        let Some(path_str) = path.to_str() else {
+            return;
         };
 
-        let vfs = match self.vfs.get() {
-            Some(vfs) => vfs,
-            None => return,
-        };
-
-        match vfs.remove.map(|remove| unsafe { remove(path.as_ptr()) }) {
-            Some(0) => {}
-            None | Some(_) => {
-                error!("Failed to remove {path:?}");
-            }
-        };
+        if !self.vfs.remove_file(path_str) {
+            error!("Failed to remove {path:?}");
+        }
     }
 }

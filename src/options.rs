@@ -1,3 +1,5 @@
+use libretro::{CoreOptionCategory, CoreOptionDefinition, CoreOptionValue, CoreOptions};
+
 pub enum FileAccessPolicy {
     Never,
     Notify,
@@ -8,4 +10,113 @@ pub enum WebBrowserAccess {
     Ignore,
     Notify,
     OpenInBrowser,
+}
+
+fn labeled(value: &str, label: &str) -> CoreOptionValue {
+    CoreOptionValue::new(value).with_label(label)
+}
+
+/// The core options the frontend shows.
+///
+/// The third argument of `CoreOptionDefinition::new` is the default value.
+pub fn core_options() -> CoreOptions {
+    CoreOptions::new([
+        CoreOptionDefinition::new("ruffle_autoplay", "Video > Autoplay", "true")
+            .with_categorized_description("Autoplay")
+            .with_info("Setting 'Video > Autoplay' will start playing the movie immediately upon load.")
+            .with_category("video_settings")
+            .with_values([CoreOptionValue::new("true"), CoreOptionValue::new("false")]),
+        CoreOptionDefinition::new("ruffle_letterbox", "Video > Letterbox", "fullscreen")
+            .with_categorized_description("Letterbox")
+            .with_info(
+                "Controls whether the content is letterboxed or pillarboxed when the player's aspect ratio does not match the movie's aspect ratio.\n\
+                 When letterboxed, black bars will be rendered around the exterior margins of the content.",
+            )
+            .with_category("video_settings")
+            .with_values([
+                labeled("off", "Off"),
+                labeled("fullscreen", "Fullscreen Only"),
+                labeled("on", "Always"),
+            ]),
+        CoreOptionDefinition::new("ruffle_max_execution_duration", "Content > Max Execution Duration", "15")
+            .with_categorized_description("Max Execution Duration")
+            .with_info("Sets the maximum execution time of ActionScript code, in seconds.")
+            .with_category("content_settings")
+            .with_values([
+                CoreOptionValue::new("10"),
+                CoreOptionValue::new("15"),
+                CoreOptionValue::new("30"),
+                CoreOptionValue::new("45"),
+                CoreOptionValue::new("60"),
+                CoreOptionValue::new("120"),
+                labeled("18446744073709551616", "No Limit"),
+            ]),
+        CoreOptionDefinition::new("ruffle_msaa", "Video > MSAA", "0")
+            .with_categorized_description("MSAA")
+            .with_info("TODO")
+            .with_category("video_settings")
+            .with_values([labeled("0", "Off"), labeled("2", "2x"), labeled("4", "4x")]),
+        CoreOptionDefinition::new(
+            "ruffle_warn_on_unsupported_content",
+            "Content > Warn on Unsupported Content",
+            "true",
+        )
+        .with_categorized_description("Warn on Unsupported Content")
+        .with_info("Configures the player to warn if unsupported content is detected (ActionScript 3.0).")
+        .with_categorized_info("Configures the player to warn if unsupported content is detected (ActionScript 3.0).")
+        .with_category("content_settings")
+        .with_values([CoreOptionValue::new("true"), CoreOptionValue::new("false")]),
+        CoreOptionDefinition::new("ruffle_file_access_policy", "Content > file:// Protocol Policy", "never")
+            .with_categorized_description("file:// Protocol Policy")
+            .with_info(
+                "Decide what to do if the movie requests a file on the local file system with file:// URLs. Make sure you trust this movie!",
+            )
+            .with_category("content_settings")
+            .with_values([
+                labeled("never", "Never"),
+                labeled("notify", "Notify of Access"),
+                labeled("always", "Always"),
+            ]),
+        CoreOptionDefinition::new("ruffle_web_browser_access", "Content > Web Browser Access", "off")
+            .with_categorized_description("Web Browser Access")
+            .with_info("Decide what to do if the movie navigates the browser to a URL.")
+            .with_category("content_settings")
+            .with_values([
+                labeled("off", "Off"),
+                labeled("off-notify", "Off (but Notify)"),
+                labeled("external", "External Window"),
+            ]),
+        CoreOptionDefinition::new("ruffle_spoofed_url", "Content > Spoofed URL", "none")
+            .with_categorized_description("Spoofed URL")
+            .with_info("TODO")
+            .with_category("content_settings")
+            .with_values([
+                CoreOptionValue::new("none"),
+                labeled("http_localhost", "http://localhost"),
+                labeled("https_localhost", "https://localhost"),
+                labeled("https_localhost", "https://localhost"),
+                labeled("file_path", "Movie path (via file://)"),
+            ]),
+        CoreOptionDefinition::new("ruffle_load_behavior", "Content > Load Behavior", "streaming")
+            .with_categorized_description("Load Behavior")
+            .with_info("Configures how the root movie should be loaded.")
+            .with_categorized_info("Configures how the root movie should be loaded.")
+            .with_category("content_settings")
+            .with_values([
+                CoreOptionValue::new("streaming"),
+                CoreOptionValue::new("blocking"),
+                CoreOptionValue::new("delayed"),
+            ]),
+        CoreOptionDefinition::new("ruffle_audio_sample_rate", "Audio > Sample Rate", "44100")
+            .with_categorized_description("Sample Rate")
+            .with_info("Configures how the root movie should be loaded.")
+            .with_categorized_info("Configures how the root movie should be loaded.")
+            .with_category("audio_settings")
+            .with_values([CoreOptionValue::new("44100"), CoreOptionValue::new("48000")]),
+    ])
+    .with_categories([
+        CoreOptionCategory::new("video_settings", "Video").with_info("Options related to video output."),
+        CoreOptionCategory::new("audio_settings", "Audio").with_info("Options related to audio output."),
+        CoreOptionCategory::new("content_settings", "Content").with_info("Options related to content."),
+    ])
 }

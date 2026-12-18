@@ -1,5 +1,3 @@
-use rust_libretro::retro_core;
-
 use crate::core::Ruffle;
 
 mod backend;
@@ -12,5 +10,5 @@ pub mod built_info {
     include!(concat!(env!("OUT_DIR"), "/built.rs"));
 }
 
-retro_core!(Ruffle::new());
+libretro::export_core!(Ruffle::new());
 

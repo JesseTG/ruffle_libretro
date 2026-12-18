@@ -1,37 +1,22 @@
-use std::ptr;
+use libretro::{ControllerDescription, ControllerDevice, ControllerInfo, InputDescriptor, JoypadButton, MouseButton};
 
-use rust_libretro::{input_descriptors, c_char_ptr};
-use rust_libretro_sys::retro_input_descriptor;
-use rust_libretro_sys::*;
-
-pub const INPUT_DESCRIPTORS: &[retro_input_descriptor] = &input_descriptors!(
-    { 0, RETRO_DEVICE_KEYBOARD, 0, RETRO_DEVICE_ID_JOYPAD_UP, "Up Key" },
-    { 0, RETRO_DEVICE_KEYBOARD, 0, RETRO_DEVICE_ID_JOYPAD_DOWN, "Down Key" },
-    { 0, RETRO_DEVICE_KEYBOARD, 0, RETRO_DEVICE_ID_JOYPAD_LEFT, "Left Key" },
-    { 0, RETRO_DEVICE_KEYBOARD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT, "Right Key" },
-    { 0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT, "Left Mouse Button" },
-    { 0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_RIGHT, "Right Mouse Button" },
-);
+pub fn input_descriptors() -> [InputDescriptor; 6] {
+    [
+        InputDescriptor::new(0u32, ControllerDevice::Keyboard, 0u32, JoypadButton::Up, "Up Key"),
+        InputDescriptor::new(0u32, ControllerDevice::Keyboard, 0u32, JoypadButton::Down, "Down Key"),
+        InputDescriptor::new(0u32, ControllerDevice::Keyboard, 0u32, JoypadButton::Left, "Left Key"),
+        InputDescriptor::new(0u32, ControllerDevice::Keyboard, 0u32, JoypadButton::Right, "Right Key"),
+        InputDescriptor::mouse(0u32, MouseButton::Left, "Left Mouse Button"),
+        InputDescriptor::mouse(0u32, MouseButton::Right, "Right Mouse Button"),
+    ]
+}
 
 // TODO: Add a Keyboard subclass with just the supported keys
-pub const CONTROLLER_DESCRIPTIONS: &[retro_controller_description] = &[
-    retro_controller_description {
-        desc: c_char_ptr!("Keyboard"),
-        id: RETRO_DEVICE_KEYBOARD,
-    },
-    retro_controller_description {
-        desc: c_char_ptr!("Mouse"),
-        id: RETRO_DEVICE_MOUSE,
-    },
-    retro_controller_description {
-        desc: c_char_ptr!("Pointer"),
-        id: RETRO_DEVICE_POINTER,
-    },
-];
-pub const CONTROLLER_INFO: &[retro_controller_info] = &[
-    retro_controller_info {
-        types: CONTROLLER_DESCRIPTIONS.as_ptr(),
-        num_types: CONTROLLER_DESCRIPTIONS.len() as u32,
-    },
-    retro_controller_info { types: ptr::null(), num_types: 0 },
-];
+/// One entry per port.
+pub fn controller_info() -> [ControllerInfo; 1] {
+    [ControllerInfo::new([
+        ControllerDescription::new("Keyboard", ControllerDevice::Keyboard),
+        ControllerDescription::new("Mouse", ControllerDevice::Mouse),
+        ControllerDescription::new("Pointer", ControllerDevice::Pointer),
+    ])]
+}

@@ -5,7 +5,6 @@ use ash::extensions::ext::DebugUtils;
 use ash::vk;
 use ash::vk::{DebugUtilsObjectNameInfoEXT, ExtensionProperties, Handle, LayerProperties};
 use ruffle_render_wgpu::descriptors::Descriptors;
-use rust_libretro::anyhow;
 use wgpu_core::api::Vulkan;
 use wgpu_hal::{Api, ExposedAdapter, OpenDevice};
 

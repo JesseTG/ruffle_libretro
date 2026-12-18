@@ -10,8 +10,7 @@ use ruffle_core::indexmap::IndexMap;
 use ruffle_core::loader::Error;
 use std::rc::Rc;
 use std::sync::mpsc::Sender;
-//use rust_libretro::contexts::GenericContext;
-use rust_libretro_sys::retro_game_info;
+use libretro::GameInfo;
 use url::Url;
 use crate::core::config::Config;
 
@@ -35,7 +34,7 @@ pub struct RetroNavigatorBackend<'a> {
 impl<'a> RetroNavigatorBackend<'a> {
     /// Construct a navigator backend with fetch and async capability.
     pub fn new(
-        game_info: &retro_game_info,
+        game_info: &GameInfo<'_>,
         movie_url: Url,
         channel: Sender<OwnedFuture<(), Error>>,
         //event_loop: EventLoopProxy<RuffleEvent>,

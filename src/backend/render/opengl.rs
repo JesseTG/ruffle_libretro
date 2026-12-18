@@ -1,11 +1,10 @@
 use std::borrow::Cow;
 use std::error::Error;
-use std::ffi::{c_void, CString};
 use std::path::Path;
 use std::ptr;
 use std::sync::Arc;
 
-use gc_arena::MutationContext;
+use libretro::{GameGeometry, Runtime};
 use log::trace;
 use ruffle_core::Color;
 use ruffle_core::swf::Glyph;
@@ -18,7 +17,6 @@ use ruffle_render::shape_utils::DistilledShape;
 use ruffle_render_wgpu::backend::WgpuRenderBackend;
 use ruffle_render_wgpu::descriptors::Descriptors;
 use ruffle_render_wgpu::target::TextureTarget;
-use rust_libretro_sys::{retro_game_geometry, retro_hw_render_callback};
 use wgpu_types::InstanceDescriptor;
 
 use crate::backend::render::wgpu::required_limits;
@@ -29,21 +27,17 @@ pub struct OpenGlWgpuRenderBackend {
 
 impl OpenGlWgpuRenderBackend {
     pub async fn new(
-        hw_render: &retro_hw_render_callback,
-        geometry: &retro_game_geometry,
+        runtime: &Runtime<'_>,
+        geometry: &GameGeometry,
     ) -> Result<OpenGlWgpuRenderBackend, Box<dyn Error>> {
         let descriptors = unsafe {
             Self::build_descriptors_for_gl(
                 |sym| {
-                    CString::new(sym)
-                        .ok() // Get the symbol name ready for C...
-                        .and_then(|sym| {
-                            let address = hw_render.get_proc_address.unwrap()(sym.as_ptr());
-                            trace!("get_proc_address({sym:?}) = {address:?}");
-                            address
-                        }) // Then get the function address from libretro...
-                        .map(|f| f as *const c_void) // Then cast it to the right pointer type...
-                        .unwrap_or(ptr::null()) // ...or if all else fails, return a null pointer (gl will handle it)
+                    // Get the function address from libretro,
+                    // or if all else fails, return a null pointer (gl will handle it)
+                    let address = runtime.hw_proc_address(sym).unwrap_or(ptr::null());
+                    trace!("get_proc_address({sym:?}) = {address:?}");
+                    address
                 },
                 None,
             )
