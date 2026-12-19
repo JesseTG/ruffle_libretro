@@ -25,8 +25,8 @@ ruffle_render_wgpu = { git = "https://github.com/ruffle-rs/ruffle", rev = "99fd3
 thiserror = "1.0.38"
 # Ruffle logs through tracing; this forwards its events to the frontend's log.
 tracing = { version = "0.1", features = ["log"] }
-tracy-client = "0.15.1"
-tracy-client-sys = {version = "0.20.0", features = ["manual-lifetime", "delayed-init"]}
+# Sets features on the tracy-client that profiling uses, so their versions must match.
+tracy-client = { version = "0.18", features = ["manual-lifetime"], optional = true }
 url = "2.3.1"
 wgpu = { version = "30.0.2", features = [ "angle" ] }
 wgpu-core = { version = "30.0.2" }
