@@ -53,7 +53,7 @@ jobs:
           - ubuntu-latest
           - ubuntu-24.04-arm
         # The release build is slow, so a push only tests it on the main branches.
-        profile: ${{ fromJSON((github.event_name != 'push' || contains(fromJSON('["dev", "master", "jtg/test-suite"]'), github.ref_name)) && '["dev", "release"]' || '["dev"]') }}
+        profile: ${{ fromJSON((github.event_name != 'push' || contains(fromJSON('["dev", "master"]'), github.ref_name)) && '["dev", "release"]' || '["dev"]') }}
     steps:
       - name: Check Out Source
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
