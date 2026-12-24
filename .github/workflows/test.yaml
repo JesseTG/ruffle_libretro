@@ -133,10 +133,8 @@ jobs:
           cmake --build Vulkan-Loader/build --parallel
           cmake --install Vulkan-Loader/build --prefix vulkan
           echo "VK_DRIVER_FILES=$PWD/MoltenVK/MoltenVK/dynamic/dylib/macOS/MoltenVK_icd.json" >> "$GITHUB_ENV"
-          if [ "$RUNNER_ARCH" = X64 ]; then
-            # Otherwise MoltenVK aborts on the Intel runners' Metal device.
-            echo "MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0" >> "$GITHUB_ENV"
-          fi
+          # With these, MoltenVK aborts on the Intel runners, and the core draws nothing on the ARM64 ones.
+          echo "MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0" >> "$GITHUB_ENV"
 
       - name: Install Rust
         uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
