@@ -32,6 +32,14 @@ wgpu = { version = "30.0.2", features = [ "angle" ] }
 wgpu-core = { version = "30.0.2" }
 wgpu-hal = { version = "30.0.2", features = ["gles", "vulkan"] }
 
+[dev-dependencies]
+libtest-mimic = "0.8.2"
+serde_json = "1"
+
+[[test]]
+name = "pytest"
+harness = false
+
 [features]
 default = []
 profiler = ["profiling", "profiling/profile-with-tracy", "ruffle_render_wgpu/profile-with-tracy", "tracy-client/fibers"]

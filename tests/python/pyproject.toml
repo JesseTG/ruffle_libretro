@@ -1,0 +1,48 @@
+[project]
+name = "ruffle-libretro-tests"
+version = "0"
+requires-python = ">=3.12"
+dependencies = [
+    # 0.15.0 is the first version that formats the core's log messages.
+    "libretro.py[vulkan] >= 0.15.0",
+    "numpy >= 2",
+    "pillow >= 12",
+    # 9.0 added faulthandler_exit_on_timeout.
+    "pytest >= 9",
+]
+
+[dependency-groups]
+lint = ["pyright == 1.1.*", "ruff == 0.15.*"]
+
+[tool.uv]
+package = false
+
+[tool.pytest]
+minversion = "9.0"
+strict_markers = true
+strict_config = true
+xfail_strict = true
+faulthandler_timeout = "300" # Pytest 9.0 rejects a number.
+faulthandler_exit_on_timeout = true
+tmp_path_retention_policy = "failed"
+filterwarnings = [
+    # An exception in a callback from the core can't reach the test, so ctypes only prints it.
+    "error::pytest.PytestUnraisableExceptionWarning",
+]
+
+[tool.ruff]
+line-length = 99
+
+[tool.ruff.lint]
+extend-select = ["ARG", "I", "S1"]
+ignore = [
+    "S101", # Tests assert.
+]
+
+[tool.pyright]
+typeCheckingMode = "strict"
+deprecateTypingAliases = true
+reportImplicitOverride = true
+reportImportCycles = true
+reportUninitializedInstanceVariable = true
+reportUnnecessaryTypeIgnoreComment = "warning"
