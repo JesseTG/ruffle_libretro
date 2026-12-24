@@ -1,6 +1,10 @@
 # Rust
 /target
-/Cargo.lock
+/.cargo/local.toml
+
+# Python
+__pycache__/
+.pytest_cache/
 
 # Idea
 .idea/

@@ -1,0 +1,2 @@
+# For settings of your own, such as RUFFLE_LIBRETRO_PYTHON. See tests/README.md.
+include = [{ path = "local.toml", optional = true }]

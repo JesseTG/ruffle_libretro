@@ -1,0 +1,113 @@
+"""The core's options."""
+
+import time
+
+import numpy as np
+import pytest
+from libretro.api.options import retro_core_option_v2_definition
+
+from ruffle import RuffleSession, blank_movie
+
+
+def definitions() -> dict[bytes, retro_core_option_v2_definition]:
+    with RuffleSession(None, content=None) as session:
+        assert session.options is not None
+        assert session.options.definitions is not None
+        return dict(session.options.definitions)
+
+
+def test_definitions() -> None:
+    options = {key: (o.category_key, o.default_value) for key, o in definitions().items()}
+
+    assert options == {
+        b"ruffle_audio_sample_rate": (b"audio_settings", b"44100"),
+        b"ruffle_autoplay": (b"video_settings", b"true"),
+        b"ruffle_file_access_policy": (b"content_settings", b"never"),
+        b"ruffle_letterbox": (b"video_settings", b"fullscreen"),
+        b"ruffle_load_behavior": (b"content_settings", b"streaming"),
+        b"ruffle_max_execution_duration": (b"content_settings", b"15"),
+        b"ruffle_msaa": (b"video_settings", b"0"),
+        b"ruffle_spoofed_url": (b"content_settings", b"none"),
+        b"ruffle_web_browser_access": (b"content_settings", b"off"),
+    }
+
+
+@pytest.mark.xfail(reason="ruffle_spoofed_url has https_localhost twice")
+def test_values() -> None:
+    for key, option in definitions().items():
+        values = [value.value for value in option.values if value.value]
+        assert option.default_value in values, key
+        assert len(values) == len(set(values)), key
+
+
+@pytest.mark.parametrize(("value", "frames"), [("44100", 1470), ("48000", 1600)])
+def test_audio_sample_rate(value: str, frames: int) -> None:
+    options = {"ruffle_audio_sample_rate": value}
+    with RuffleSession(blank_movie(fps=30), options=options) as session:
+        session.run()
+
+        av_info = session.video.system_av_info
+        assert av_info is not None
+        assert av_info.timing.sample_rate == int(value)
+        assert len(session.audio.buffer) == frames * 2  # Two channels
+
+
+@pytest.mark.parametrize(("value", "traces"), [("true", ["1", "2"]), ("false", [])])
+def test_autoplay(value: str, traces: list[str]) -> None:
+    with RuffleSession("avm1/looping", options={"ruffle_autoplay": value}) as session:
+        session.run()
+        session.run()
+
+        assert session.traces == traces
+
+
+@pytest.mark.parametrize("value", ["streaming", "blocking", "delayed"])
+def test_load_behavior(value: str) -> None:
+    with RuffleSession("avm1/looping", options={"ruffle_load_behavior": value}) as session:
+        session.run()
+        session.run()
+
+        assert session.traces == ["1", "2"]
+
+
+def test_letterbox() -> None:
+    # The core rounds the stage's width up, which leaves half a pixel on each side.
+    movie = blank_movie(width=10.6, height=10)
+    with RuffleSession(movie, options={"ruffle_letterbox": "on"}) as session:
+        session.run()
+        letterboxed = session.screenshot()
+
+        # This takes effect while the movie plays.
+        session.options.variables["ruffle_letterbox"] = "off"
+        session.run()
+        full = session.screenshot()
+
+    assert np.all(letterboxed[:, [0, -1]] < 255)
+    assert np.all(full == 255)
+
+
+def test_max_execution_duration() -> None:
+    options = {"ruffle_max_execution_duration": "10"}
+    with RuffleSession("avm1/timeout", options=options) as session:  # Never finishes a frame.
+        start = time.monotonic()
+        session.run()
+
+        assert 10 <= time.monotonic() - start < 15
+
+
+@pytest.mark.xfail(reason='"No Limit" is too large for the core, which falls back to 15 s')
+def test_no_max_execution_duration() -> None:
+    values = definitions()[b"ruffle_max_execution_duration"].values
+    [no_limit] = [value.value for value in values if value.label == b"No Limit"]
+
+    assert no_limit is not None
+    assert int(no_limit) < 2**64  # The core parses it as a u64.
+
+
+@pytest.mark.xfail(reason="the core never reads ruffle_spoofed_url")
+def test_spoofed_url() -> None:
+    options = {"ruffle_spoofed_url": "https_localhost"}
+    with RuffleSession("avm1/movieclip_default_state", options=options) as session:
+        session.run()
+
+        assert "_url = https://localhost" in session.traces

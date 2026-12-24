@@ -89,9 +89,8 @@ impl UiBackend for RetroUiBackend {
         self.queue_message(message, 1000, log::Level::Info);
     }
 
-    fn open_virtual_keyboard(&self) {
-        todo!("Open RetroArch's virtual keyboard");
-    }
+    // libretro doesn't let a core open the frontend's on-screen keyboard.
+    fn open_virtual_keyboard(&self) {}
 
     fn close_virtual_keyboard(&self) {}
 
