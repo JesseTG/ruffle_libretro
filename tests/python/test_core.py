@@ -1,6 +1,7 @@
 """Loading the core and its movies."""
 
 import os
+import sys
 import tomllib
 from pathlib import Path
 
@@ -89,3 +90,13 @@ def test_loads_again() -> None:
             session.run()
 
             assert session.traces == ["1", "2"]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="this is about Linux")
+@pytest.mark.xfail(reason="the core's clipboard needs an X server")
+def test_loads_without_a_display(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+
+    with RuffleSession("avm1/looping") as session:
+        session.run()

@@ -13,8 +13,8 @@ cargo test --test pytest -- test_keyboard   # Only the cases with this in their 
 cargo test --test pytest --release          # The release build of the core
 ```
 
-A case that's ignored has found a bug in the core that isn't fixed yet. The reason names the bug.
-Once it's fixed, the case fails until you remove its `xfail` mark.
+A case that's ignored has found a bug in the core that isn't fixed yet, or isn't for your system. The reason says which.
+Once a bug is fixed, its case fails until you remove the `xfail` mark.
 
 ## Requirements
 
