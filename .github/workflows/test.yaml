@@ -38,6 +38,39 @@ jobs:
         if: ${{ !cancelled() }}
         run: uv run --locked --group lint pyright
 
+  format-rust:
+    name: Check Rust Formatting
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Out Source
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+      - name: Install Rust
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          components: rustfmt
+          cache: false
+
+      - name: Check Formatting
+        run: cargo fmt --check
+
+  lint-rust:
+    name: Lint Rust
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Out Source
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+      - name: Install Rust
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          # The dead code that's left still warns.
+          build-warnings: warn
+          components: clippy
+
+      - name: Lint
+        run: cargo clippy --locked --all-targets
+
   test:
     name: Test (${{ matrix.runner }}, ${{ matrix.profile }})
     runs-on: ${{ matrix.runner }}
@@ -145,6 +178,7 @@ jobs:
       - name: Install Rust
         uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
+          # The dead code that's left still warns.
           build-warnings: warn
           cache-key: ${{ matrix.profile }}
 
