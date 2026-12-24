@@ -1,0 +1,178 @@
+name: Test
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-python:
+    name: Lint Python
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tests/python
+    steps:
+      - name: Check Out Source
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Check Formatting
+        run: uv run --locked --group lint ruff format --check
+
+      - name: Lint
+        if: ${{ !cancelled() }}
+        run: uv run --locked --group lint ruff check --no-fix
+
+      - name: Check Types
+        if: ${{ !cancelled() }}
+        run: uv run --locked --group lint pyright
+
+  test:
+    name: Test (${{ matrix.runner }}, ${{ matrix.profile }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - windows-latest
+          - windows-11-arm
+          - macos-26-intel
+          - macos-latest
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+        # The release build is slow, so a push only tests it on the main branches.
+        profile: ${{ fromJSON((github.event_name != 'push' || contains(fromJSON('["dev", "master"]'), github.ref_name)) && '["dev", "release"]' || '["dev"]') }}
+    steps:
+      - name: Check Out Source
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+      # The runners have no GPU, so each platform gets a Vulkan driver that needs none.
+      # These steps come from libretro.py's check.yaml.
+
+      - name: Install Mesa (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libvulkan1 mesa-vulkan-drivers xvfb
+
+      # The runners are elevated, so the Vulkan loader ignores VK_DRIVER_FILES. It does look in HKLM.
+      - name: Install Mesa (Windows x64)
+        if: runner.os == 'Windows' && runner.arch == 'X64'
+        env:
+          MESA_VERSION: "26.3.1"
+          MESA_SHA256: "64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1"
+        run: |
+          $name = "mesa3d-$env:MESA_VERSION-release-msvc"
+          $archive = "$env:RUNNER_TEMP\$name.7z"
+          $dir = "$env:RUNNER_TEMP\mesa"
+          curl.exe -fsSL --retry 3 -o $archive "https://github.com/pal1000/mesa-dist-win/releases/download/$env:MESA_VERSION/$name.7z"
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:MESA_SHA256) { throw "$name.7z has the wrong SHA-256" }
+          7z e $archive "-o$dir" x64\vulkan_lvp.dll x64\lvp_icd.x86_64.json -y
+          reg add HKLM\SOFTWARE\Khronos\Vulkan\Drivers /v "$dir\lvp_icd.x86_64.json" /t REG_DWORD /d 0 /f
+
+      # mesa-dist-win has no ARM64 build, so this is MSYS2's, with the packages of every DLL it loads.
+      - name: Install Mesa (Windows ARM64)
+        if: runner.os == 'Windows' && runner.arch == 'ARM64'
+        env:
+          MSYS2_PACKAGES: |
+            b5364a7c78cc4b73273a4a28e07e3c6d9cc8ec0ce269527409d944ab1c8f5a70  mingw-w64-clang-aarch64-gettext-runtime-1.0-1-any.pkg.tar.zst
+            f45ee83d388c3246c2358924279696e1caf553b849a500c2aef6119c7a9b1317  mingw-w64-clang-aarch64-libc++-runtime-23.1.7-1-any.pkg.tar.zst
+            4bb625dee2d6eda22d95caaa3da3fe1c751438d1907625d27f4d6d948b60aa0a  mingw-w64-clang-aarch64-libffi-3.8.3-1-any.pkg.tar.zst
+            71091b7681d3e94820422793a8c23b612d52b1a858615d95acbb389cd3dd7206  mingw-w64-clang-aarch64-libiconv-1.19.1-1-any.pkg.tar.zst
+            732f53a5976ab9a6f33c1087e449d84f6f244dbf9c656c2ebfb5617dcb2e1832  mingw-w64-clang-aarch64-libsystre-1.0.2-3-any.pkg.tar.zst
+            ced17adfcbeb9c13daa4f91ad43b5569e715a3ee68c970bb1a5565d464a79bf9  mingw-w64-clang-aarch64-libtre-0.9.0-2-any.pkg.tar.zst
+            e9834f865456b02022614f412c25aa998895ea241ff5977a609c260c5920fe94  mingw-w64-clang-aarch64-libxml2-2.15.4-3-any.pkg.tar.zst
+            38803dfe4cd801c6ee98911bd0fa71a375ebe1e6a4cbbcce5703c1e7ec6e8b69  mingw-w64-clang-aarch64-llvm-libs-23.1.7-1-any.pkg.tar.zst
+            a810c3dbe2fe66a11842eb6268c9f50e396661bbdeedad3fc2b64b0666f21f03  mingw-w64-clang-aarch64-mesa-26.3.2-1-any.pkg.tar.zst
+            d2afb9b82dc0f41041f0a7853d5902de62689646e80d66972614c71995a93296  mingw-w64-clang-aarch64-spirv-tools-3~1.4.363.0-1-any.pkg.tar.zst
+            a08a5dd76b5b04ebc790387a7a73f01063414db8c68b2e8e07d0491b57805b75  mingw-w64-clang-aarch64-zlib-ng-compat-2.3.3-5-any.pkg.tar.zst
+            ea0dca3f10de809a7823f23a2ab1b0528dff531f8747558104584761c05952ef  mingw-w64-clang-aarch64-zstd-1.6.0-1-any.pkg.tar.zst
+        run: |
+          $dir = "$env:RUNNER_TEMP\mesa"
+          New-Item -ItemType Directory $dir > $null
+          foreach ($line in $env:MSYS2_PACKAGES.Trim() -split "\r?\n") {
+            $sha256, $name = -split $line
+            $archive = "$env:RUNNER_TEMP\$name"
+            curl.exe -fsSL --retry 3 -o $archive "https://repo.msys2.org/mingw/clangarm64/$name"
+            if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $sha256) { throw "$name has the wrong SHA-256" }
+            cmake -E chdir $dir cmake -E tar xf $archive
+            if ($LASTEXITCODE) { throw "Couldn't extract $name" }
+          }
+          reg add HKLM\SOFTWARE\Khronos\Vulkan\Drivers /v "$dir\clangarm64\share\vulkan\icd.d\lvp_icd.aarch64.json" /t REG_DWORD /d 0 /f
+
+      # MoltenVK comes without a Vulkan loader, and Homebrew has no Intel build of one.
+      - name: Install MoltenVK and the Vulkan Loader (macOS)
+        if: runner.os == 'macOS'
+        working-directory: ${{ runner.temp }}
+        env:
+          MOLTENVK_VERSION: "1.4.2"
+          MOLTENVK_SHA256: "f95765a6229cb7b915990a2890ce12ebe36a730b021545d3d52ae69ce4c4024e"
+          VULKAN_LOADER_TAG: "vulkan-sdk-1.4.370.0"
+          VULKAN_LOADER_SHA256: "9cee8f35624609197e5d9893867bd49b6be2c527099925bf782c916883abaff3"
+        run: |
+          curl -fsSL --retry 3 -o MoltenVK-macos.tar "https://github.com/KhronosGroup/MoltenVK/releases/download/v$MOLTENVK_VERSION/MoltenVK-macos.tar"
+          echo "$MOLTENVK_SHA256  MoltenVK-macos.tar" | shasum -a 256 -c
+          tar -xf MoltenVK-macos.tar MoltenVK/MoltenVK/dynamic/dylib/macOS
+          curl -fsSL --retry 3 -o Vulkan-Loader.tar.gz "https://github.com/KhronosGroup/Vulkan-Loader/archive/refs/tags/$VULKAN_LOADER_TAG.tar.gz"
+          echo "$VULKAN_LOADER_SHA256  Vulkan-Loader.tar.gz" | shasum -a 256 -c
+          mkdir Vulkan-Loader
+          tar -xzf Vulkan-Loader.tar.gz -C Vulkan-Loader --strip-components=1
+          cmake -S Vulkan-Loader -B Vulkan-Loader/build -DCMAKE_BUILD_TYPE=Release -DUPDATE_DEPS=ON
+          cmake --build Vulkan-Loader/build --parallel
+          cmake --install Vulkan-Loader/build --prefix vulkan
+          echo "VK_DRIVER_FILES=$PWD/MoltenVK/MoltenVK/dynamic/dylib/macOS/MoltenVK_icd.json" >> "$GITHUB_ENV"
+          if [ "$RUNNER_ARCH" = X64 ]; then
+            # Otherwise MoltenVK aborts on the Intel runners' Metal device.
+            echo "MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0" >> "$GITHUB_ENV"
+          fi
+
+      - name: Install Rust
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          build-warnings: warn
+          cache-key: ${{ matrix.profile }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Test
+        shell: bash
+        env:
+          # The core's clipboard needs an X server on Linux.
+          WRAPPER: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }}
+          ARGS: ${{ matrix.profile == 'release' && '--release --test pytest' || '' }}
+        run: |
+          # The tests find the Vulkan loader with this on macOS, which clears it for every new shell.
+          export DYLD_FALLBACK_LIBRARY_PATH="$RUNNER_TEMP/vulkan/lib:/usr/local/lib:/usr/lib"
+          $WRAPPER cargo test --locked $ARGS
+
+      - name: Upload Failed Screenshots
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: screenshots-${{ matrix.runner }}-${{ matrix.profile }}
+          path: target/tmp/**/*.png
+          if-no-files-found: ignore
+
+      - name: Upload Core
+        if: matrix.profile == 'release'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ruffle_libretro-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            target/release/*.dll
+            target/release/*.dylib
+            target/release/*.so
+          if-no-files-found: error
