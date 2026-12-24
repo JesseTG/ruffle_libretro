@@ -13,7 +13,7 @@ pub struct MouseState {
 }
 
 impl MouseState {
-    pub fn from_context(&self, geometry: &GameGeometry, runtime: &Runtime<'_>) -> Self {
+    pub fn next_state(&self, geometry: &GameGeometry, runtime: &Runtime<'_>) -> Self {
         let mouse_dx = runtime.mouse_axis(0u32, MouseAxis::X);
         let mouse_dy = runtime.mouse_axis(0u32, MouseAxis::Y);
         let mouse_left_button = runtime.mouse_button_pressed(0u32, RetroMouseButton::Left);

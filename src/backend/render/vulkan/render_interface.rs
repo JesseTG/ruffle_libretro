@@ -43,6 +43,7 @@ pub fn get_hw_render_interface_vulkan(
 }
 
 #[derive(ThisError, Copy, Clone, Debug)]
+#[expect(clippy::enum_variant_names, reason = "each names what was null")]
 pub enum VulkanRenderInterfaceError {
     #[error("Render interface function {0} was null")]
     NullInterfaceFunction(&'static str),
@@ -63,6 +64,7 @@ pub enum VulkanRenderInterfaceError {
     NullQueue,
 }
 
+#[expect(dead_code, reason = "the core doesn't use all of libretro_vulkan.h's interface yet")]
 pub struct VulkanRenderInterface {
     handle: *mut c_void,
     instance: vk::Instance,
@@ -80,6 +82,7 @@ pub struct VulkanRenderInterface {
     set_signal_semaphore: unsafe extern "C" fn(*mut c_void, vk::Semaphore),
 }
 
+#[expect(dead_code, reason = "the core doesn't use all of libretro_vulkan.h's interface yet")]
 impl VulkanRenderInterface {
     pub fn new(interface: &retro_hw_render_interface_vulkan) -> Result<Self, VulkanRenderInterfaceError> {
         if interface.handle.is_null() {

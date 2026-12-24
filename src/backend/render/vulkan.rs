@@ -5,11 +5,10 @@ use std::sync::Arc;
 
 use libretro::GameGeometry;
 use log::{debug, warn};
-use ruffle_core::swf::Glyph;
 use ruffle_core::Color;
 use ruffle_render::backend::{
-    BitmapCacheEntry, Context3D, Context3DCommand, Context3DProfile, PixelBenderOutput, PixelBenderTarget,
-    RenderBackend, ShapeHandle, ViewportDimensions,
+    BitmapCacheEntry, Context3D, Context3DProfile, PixelBenderOutput, PixelBenderTarget, RenderBackend, ShapeHandle,
+    ViewportDimensions,
 };
 use ruffle_render::bitmap::{Bitmap, BitmapHandle, BitmapSource, PixelRegion, RgbaBufRead, SyncHandle};
 use ruffle_render::commands::CommandList;
@@ -43,6 +42,7 @@ pub struct VulkanWgpuRenderBackend {
 }
 
 impl VulkanWgpuRenderBackend {
+    #[expect(static_mut_refs, reason = "the frontend calls the core from one thread at a time")]
     pub fn new(geometry: &GameGeometry, hw_render: &retro_hw_render_interface_vulkan) -> Result<Self, Box<dyn Error>> {
         #[cfg(feature = "profiler")]
         profiling::scope!("VulkanWgpuRenderBackend::new");
@@ -100,7 +100,7 @@ impl RenderBackend for VulkanWgpuRenderBackend {
         commands: CommandList,
         quality: StageQuality,
         bounds: PixelRegion,
-    ) -> Option<Box<(dyn SyncHandle)>> {
+    ) -> Option<Box<dyn SyncHandle>> {
         #[cfg(feature = "profiler")]
         profiling::scope!("VulkanWgpuRenderBackend::render_offscreen");
         self.backend.render_offscreen(handle, commands, quality, bounds)
@@ -211,6 +211,7 @@ impl RenderBackend for VulkanWgpuRenderBackend {
 }
 
 impl Drop for VulkanWgpuRenderBackend {
+    #[expect(static_mut_refs, reason = "the frontend calls the core from one thread at a time")]
     fn drop(&mut self) {
         debug!("VulkanWgpuRenderBackend::drop");
         #[cfg(feature = "profiler")]

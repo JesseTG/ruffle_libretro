@@ -1,3 +1,4 @@
+#[cfg(debug_assertions)]
 use ash::ext;
 use ash::vk;
 

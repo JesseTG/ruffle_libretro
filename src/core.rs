@@ -48,6 +48,7 @@ impl Ruffle {
 }
 
 pub mod config;
+#[expect(clippy::module_inception, reason = "it holds the `Core` implementation")]
 mod core;
 mod input;
 mod state;

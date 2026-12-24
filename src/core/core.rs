@@ -299,8 +299,7 @@ impl Core for Ruffle {
     }
 }
 
-const CONTEXT_LOST_MESSAGE: &'static str =
-    "Hardware context lost, and Ruffle can't reinitialize it.\nPlease reload the game.";
+const CONTEXT_LOST_MESSAGE: &str = "Hardware context lost, and Ruffle can't reinitialize it.\nPlease reload the game.";
 const CONTEXT_LOST_PRIORITY: u32 = 32;
 const CONTEXT_LOST_DURATION: u32 = 3000;
 
@@ -518,7 +517,7 @@ impl Ruffle {
         #[cfg(feature = "profiler")]
         profiling::scope!("Ruffle::handle_input");
 
-        let new_mouse_state = self.mouse_state.from_context(geometry, runtime);
+        let new_mouse_state = self.mouse_state.next_state(geometry, runtime);
 
         // A frontend may report keys as late as the first input query after a poll.
         // The player gets them in this frame, before what the mouse did.

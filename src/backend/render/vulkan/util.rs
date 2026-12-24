@@ -2,7 +2,7 @@ use std::ffi::CStr;
 use std::fmt::{Debug, Formatter};
 
 use ash::vk;
-use ash::vk::{DebugUtilsObjectNameInfoEXT, ExtensionProperties, Handle, LayerProperties};
+use ash::vk::{ExtensionProperties, LayerProperties};
 use ruffle_render_wgpu::descriptors::Descriptors;
 use wgpu_core::api::Vulkan;
 use wgpu_hal::{Api, ExposedAdapter, OpenDevice};

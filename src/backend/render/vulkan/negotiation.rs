@@ -1,7 +1,7 @@
 use std::ffi::{c_char, c_uint, c_void, CStr};
 use std::fmt::Debug;
 
-use anyhow::{anyhow, bail};
+use anyhow::{anyhow, bail, ensure};
 use ash::khr::surface;
 use ash::vk::{self, DeviceCreateInfo, DeviceQueueCreateInfo, QueueFamilyProperties, QueueFlags, SurfaceKHR};
 use ash::vk::{ApplicationInfo, PFN_vkGetInstanceProcAddr};
@@ -47,6 +47,7 @@ pub enum VulkanNegotiationError {
 /// (See the git blame for this line for details.)
 const APPLICATION_NAME: &[u8] = b"ruffle_libretro\0";
 
+#[expect(static_mut_refs, reason = "the frontend calls the core from one thread at a time")]
 unsafe extern "C" fn get_application_info() -> *const ApplicationInfo<'static> {
     debug!("get_application_info()");
     #[cfg(feature = "profiler")]
@@ -152,7 +153,7 @@ unsafe fn create_instance_impl(
     // TODO: Clean up vk_instance if any function beyond here returns an error
     let has_nv_optimus = {
         let instance_layers = entry.enumerate_instance_layer_properties()?;
-        let nv_optimus_layer = CStr::from_bytes_with_nul(b"VK_LAYER_NV_optimus\0")?;
+        let nv_optimus_layer = c"VK_LAYER_NV_optimus";
         instance_layers
             .iter()
             .any(|layer| CStr::from_ptr(layer.layer_name.as_ptr()) == nv_optimus_layer)
@@ -215,22 +216,23 @@ unsafe extern "C" fn create_device(
     _required_features: *const vk::PhysicalDeviceFeatures,
 ) -> bool {
     warn!("create_device is not supported due to its inability to specify instance extensions. If you see this, the core will likely fail.");
-    return false;
+    false
 }
 
 /// Exists to simplify error reporting
+#[expect(static_mut_refs, reason = "the frontend calls the core from one thread at a time")]
 unsafe fn create_device2_impl(
-    instance: vk::Instance,
+    _instance: vk::Instance,
     gpu: vk::PhysicalDevice,
     surface: Option<vk::SurfaceKHR>,
     get_instance_proc_addr: Option<PFN_vkGetInstanceProcAddr>,
     create_device_wrapper: retro_vulkan_create_device_wrapper_t,
     opaque: *mut c_void,
 ) -> anyhow::Result<retro_vulkan_context> {
-    let get_instance_proc_addr = match get_instance_proc_addr {
-        Some(g) => g,
-        None => bail!("Frontend provided a null get_instance_proc_addr"),
-    };
+    ensure!(
+        get_instance_proc_addr.is_some(),
+        "Frontend provided a null get_instance_proc_addr"
+    );
 
     let create_device_wrapper = match create_device_wrapper {
         Some(d) => d,
@@ -249,7 +251,7 @@ unsafe fn create_device2_impl(
         .raw_instance();
 
     #[cfg(debug_assertions)]
-    let debug_utils = global::DEBUG_UTILS
+    let _debug_utils = global::DEBUG_UTILS
         .as_ref()
         .expect("DEBUG_UTILS should've been initialized in create_instance");
 
@@ -300,7 +302,7 @@ unsafe fn create_device2_impl(
     } else {
         // If the frontend hasn't selected a GPU...
         info!("Frontend didn't pick a VkPhysicalDevice, core will do so instead");
-        select_physical_device(&instance)?
+        select_physical_device(instance)?
     };
 
     let gpu_properties = instance.get_physical_device_properties(gpu);
@@ -312,7 +314,7 @@ unsafe fn create_device2_impl(
     } else {
         #[cfg(feature = "profiler")]
         profiling::scope!("ash::khr::surface::Instance::new");
-        Some(surface::Instance::new(&entry, &instance))
+        Some(surface::Instance::new(entry, instance))
     };
 
     // We need to select queues manually because
@@ -321,7 +323,7 @@ unsafe fn create_device2_impl(
     // We don't make that assumption.
     let queue_families = if let (Some(surface), Some(surface_fn)) = (surface, surface_fn.as_ref()) {
         // If VK_KHR_surface is enabled and the surface is valid...
-        select_queue_families(gpu, &instance, surface, surface_fn)?
+        select_queue_families(gpu, instance, surface, surface_fn)?
     } else {
         // Just get a queue with COMPUTE and GRAPHICS, then
         let queue_families = instance.get_physical_device_queue_family_properties(gpu);
@@ -361,7 +363,7 @@ unsafe fn create_device2_impl(
         );
     }
 
-    let device = create_logical_device(&instance, gpu, &queue_families, |info| {
+    let device = create_logical_device(instance, gpu, &queue_families, |info| {
         let device = {
             #[cfg(feature = "profiler")]
             profiling::scope!("create_device_wrapper");
@@ -432,13 +434,13 @@ unsafe extern "C" fn create_device2(
             context.queue = ctx.queue;
             context.queue_family_index = ctx.queue_family_index;
 
-            return true;
+            true
         }
         Err(error) => {
             error!("Failed to create VkDevice: {error}");
-            return false;
+            false
         }
-    };
+    }
 }
 
 // The frontend will request certain extensions and layers for a device which is created.
