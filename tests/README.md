@@ -48,8 +48,10 @@ It needs the packages in [`pyproject.toml`](python/pyproject.toml).
 
 A failed case shows pytest's output and the core's log.
 To use pytest's own options, such as `--pdb`,
-set `RUFFLE_LIBRETRO_CORE` and `RUFFLE_LIBRETRO_SWFS`, then run it from [`python`](python):
+set `RUFFLE_LIBRETRO_CORE` and `RUFFLE_LIBRETRO_SWFS`, then run a case from [`python`](python):
 
 ```sh
 uv run pytest --pdb test_core.py::test_reset
 ```
+
+Run one case at a time. The core only reads `RUST_LOG` once per process, so some cases need their own.
