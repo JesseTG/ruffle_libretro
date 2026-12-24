@@ -1,9 +1,9 @@
 use crate::core::Ruffle;
 
 mod backend;
-mod util;
 mod core;
 mod options;
+mod util;
 
 pub mod built_info {
     // The file has been placed there by the build script.
@@ -11,4 +11,3 @@ pub mod built_info {
 }
 
 libretro::export_core!(Ruffle::new());
-

@@ -43,10 +43,7 @@ pub struct VulkanWgpuRenderBackend {
 }
 
 impl VulkanWgpuRenderBackend {
-    pub fn new(
-        geometry: &GameGeometry,
-        hw_render: &retro_hw_render_interface_vulkan,
-    ) -> Result<Self, Box<dyn Error>> {
+    pub fn new(geometry: &GameGeometry, hw_render: &retro_hw_render_interface_vulkan) -> Result<Self, Box<dyn Error>> {
         #[cfg(feature = "profiler")]
         profiling::scope!("VulkanWgpuRenderBackend::new");
         let interface = VulkanRenderInterface::new(hw_render)?;
@@ -157,7 +154,7 @@ impl RenderBackend for VulkanWgpuRenderBackend {
         &mut self,
         handle: &BitmapHandle,
         bitmap: Bitmap,
-        region: PixelRegion
+        region: PixelRegion,
     ) -> Result<(), RuffleError> {
         #[cfg(feature = "profiler")]
         profiling::scope!("VulkanWgpuRenderBackend::update_texture");

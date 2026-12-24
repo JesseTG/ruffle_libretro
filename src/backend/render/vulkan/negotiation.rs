@@ -345,14 +345,20 @@ unsafe fn create_device2_impl(
             debug!("Present details: {0:#?}", present.0);
         }
         QueueFamilies::GraphicsComputeOnly(family) => {
-            warn!("Using queue family no. {0} for graphics and compute, but none was found for present.", family.1);
+            warn!(
+                "Using queue family no. {0} for graphics and compute, but none was found for present.",
+                family.1
+            );
             debug!("Details: {0:#?}", family.0);
         }
     };
 
     if log_enabled!(log::Level::Info) {
         let available_device_extensions = instance.enumerate_device_extension_properties(gpu)?;
-        info!("Available extensions for this device: {:#?}", PropertiesFormat::new(&available_device_extensions));
+        info!(
+            "Available extensions for this device: {:#?}",
+            PropertiesFormat::new(&available_device_extensions)
+        );
     }
 
     let device = create_logical_device(&instance, gpu, &queue_families, |info| {
@@ -410,7 +416,14 @@ unsafe extern "C" fn create_device2(
         Some(surface)
     };
 
-    match create_device2_impl(instance, gpu, surface, get_instance_proc_addr, create_device_wrapper, opaque) {
+    match create_device2_impl(
+        instance,
+        gpu,
+        surface,
+        get_instance_proc_addr,
+        create_device_wrapper,
+        opaque,
+    ) {
         Ok(ctx) => {
             context.device = ctx.device;
             context.gpu = ctx.gpu;

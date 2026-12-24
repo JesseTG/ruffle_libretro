@@ -170,7 +170,13 @@ impl VulkanRenderInterface {
         #[cfg(feature = "profiler")]
         profiling::scope!("retro_hw_render_interface_vulkan::set_image");
         unsafe {
-            (self.set_image)(self.handle, image, semaphores.len() as u32, semaphores.as_ptr(), src_queue_family);
+            (self.set_image)(
+                self.handle,
+                image,
+                semaphores.len() as u32,
+                semaphores.as_ptr(),
+                src_queue_family,
+            );
         }
     }
 

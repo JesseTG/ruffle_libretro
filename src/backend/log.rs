@@ -1,8 +1,6 @@
 use ruffle_core::backend::log::LogBackend;
 
-
-pub struct RetroLogBackend {
-}
+pub struct RetroLogBackend {}
 
 impl RetroLogBackend {
     pub fn new() -> Self {

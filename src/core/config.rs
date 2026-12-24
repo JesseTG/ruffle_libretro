@@ -32,10 +32,10 @@ impl Config {
 }
 
 pub mod defaults {
+    use crate::options::{FileAccessPolicy, WebBrowserAccess};
     use ruffle_core::config::Letterbox;
     use ruffle_core::LoadBehavior;
     use std::time::Duration;
-    use crate::options::{FileAccessPolicy, WebBrowserAccess};
 
     pub const AUTOPLAY: bool = true;
     pub const LETTERBOX: Letterbox = Letterbox::Fullscreen;

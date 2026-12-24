@@ -158,7 +158,9 @@ impl AudioBackend for RetroAudioBackend {
     }
 
     fn position_resolution(&self) -> Option<Duration> {
-        Some(Duration::from_secs_f64(f64::from(Self::MAX_SAMPLES as u32) / f64::from(self.output_samplerate)))
+        Some(Duration::from_secs_f64(
+            f64::from(Self::MAX_SAMPLES as u32) / f64::from(self.output_samplerate),
+        ))
     }
 
     fn volume(&self) -> f32 {
