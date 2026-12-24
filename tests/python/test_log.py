@@ -31,8 +31,10 @@ def test_error() -> None:
     with pytest.raises(RuntimeError), session:
         pass
 
+    # A backtrace follows if RUST_BACKTRACE is set.
     message = "[ruffle_libretro::core::core] Failed to load game: Failed to load SWF"
-    assert (logging.ERROR, message) in records(session)
+    first_lines = [(level, text.partition("\n")[0]) for level, text in records(session)]
+    assert (logging.ERROR, message) in first_lines
 
 
 def test_rust_log(monkeypatch: pytest.MonkeyPatch) -> None:
