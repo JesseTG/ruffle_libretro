@@ -33,8 +33,8 @@ def blank_movie(width: float = 550, height: float = 400, fps: float = 24) -> byt
     length = math.ceil(len(bits) / 8)
     stage = int(bits.ljust(length * 8, "0"), 2).to_bytes(length)
 
-    show_frame, end = struct.pack("<H", 1 << 6), struct.pack("<H", 0)
-    body = stage + struct.pack("<HH", round(fps * 256), 1) + show_frame + end
+    show_frame, end = 1 << 6, 0
+    body = stage + struct.pack("<HHHH", round(fps * 256), 1, show_frame, end)
     return bytearray(struct.pack("<3sBI", b"FWS", 8, 8 + len(body)) + body)
 
 
@@ -46,13 +46,15 @@ class RuffleSession(Session):
 
     def __init__(self, movie: str | bytearray | None, **drivers: Any) -> None:
         self.mouse = MouseState()
-        super().__init__(
-            os.environ["RUFFLE_LIBRETRO_CORE"],
-            ruffle_test(movie) / "test.swf" if isinstance(movie, str) else movie,
-            input=IterableInputDriver(self._poll_mouse),
-            video=MultiVideoDriver(preferred=HardwareContext.VULKAN),
-            **drivers,
-        )
+        content = ruffle_test(movie) / "test.swf" if isinstance(movie, str) else movie
+        # By default, how much of a large movie loads in time depends on the computer's speed.
+        options = {"ruffle_load_behavior": "blocking"} | drivers.pop("options", {})
+        drivers = {
+            "input": IterableInputDriver(self._poll_mouse),
+            "options": options,
+            "video": MultiVideoDriver(preferred=HardwareContext.VULKAN),
+        } | drivers
+        super().__init__(os.environ["RUFFLE_LIBRETRO_CORE"], content, **drivers)
 
     def _poll_mouse(self) -> Iterator[MouseState]:
         while True:

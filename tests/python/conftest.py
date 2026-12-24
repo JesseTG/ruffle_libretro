@@ -8,6 +8,9 @@ import pytest
 # and setting up Vulkan takes hundreds of lines to describe.
 os.environ.setdefault("RUST_LOG", "info,ruffle_libretro::backend::render=warn")
 
+# For the assertion outside of the test modules.
+pytest.register_assert_rewrite("replay")
+
 IGNORED = 77
 
 
