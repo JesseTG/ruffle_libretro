@@ -1,13 +1,15 @@
 use libretro::{KeyboardKey, KeyboardModifier, KeyboardModifiers};
-use ruffle_core::events::{KeyDescriptor, KeyLocation, LogicalKey, NamedKey, PhysicalKey};
+use ruffle_core::events::{KeyDescriptor, KeyLocation, LogicalKey, NamedKey, PhysicalKey, TextControlCode};
 
 // TODO: Write a proc_macro to simplify this
 /// Assumes US layout
 pub fn to_key_char(keycode: KeyboardKey, key_modifiers: KeyboardModifiers) -> Option<char> {
     use libretro::KeyboardKey::*;
 
-    // Shift alone: with any other modifier held, the key gives its unshifted character.
-    let shift = key_modifiers == KeyboardModifier::Shift;
+    // Caps Lock inverts Shift, but only for letters. Their key codes are lowercase ASCII.
+    let is_letter = u8::try_from(keycode.as_raw()).is_ok_and(|code| code.is_ascii_lowercase());
+    let shift = key_modifiers.contains(KeyboardModifier::Shift)
+        != (is_letter && key_modifiers.contains(KeyboardModifier::CapsLock));
 
     match (shift, keycode) {
         // Letters
@@ -322,6 +324,37 @@ pub fn to_key_descriptor(key: KeyboardKey, modifiers: KeyboardModifiers) -> KeyD
     }
 }
 
+/// The edit that pressing `key` makes in a text field, if any.
+// shortcut: no selection, whole-word or clipboard keys, port the rest of Ruffle's
+// winit_to_ruffle_text_control once someone needs them
+pub fn to_text_control(key: KeyDescriptor) -> Option<TextControlCode> {
+    match key.logical_key {
+        LogicalKey::Named(NamedKey::Enter) => Some(TextControlCode::Enter),
+        LogicalKey::Named(NamedKey::Backspace) => Some(TextControlCode::Backspace),
+        LogicalKey::Named(NamedKey::Delete) => Some(TextControlCode::Delete),
+        LogicalKey::Named(NamedKey::ArrowLeft) => Some(TextControlCode::MoveLeft),
+        LogicalKey::Named(NamedKey::ArrowRight) => Some(TextControlCode::MoveRight),
+        LogicalKey::Named(NamedKey::Home) => Some(TextControlCode::MoveLeftLine),
+        LogicalKey::Named(NamedKey::End) => Some(TextControlCode::MoveRightLine),
+        _ => None,
+    }
+}
+
+/// The character that pressing `key` types, if any.
+///
+/// `character` is what the frontend says the key types, or 0 if it doesn't say.
+pub fn to_typed_char(key: KeyDescriptor, character: u32, modifiers: KeyboardModifiers) -> Option<char> {
+    use KeyboardModifier::{Alt, Ctrl, Meta};
+
+    match key.logical_key {
+        // Some RetroArch input drivers pass these keys' codes as characters.
+        LogicalKey::Named(_) => None,
+        // RetroArch never says on Windows, so assume a US layout.
+        logical_key if character == 0 && !modifiers.intersects(Ctrl | Alt | Meta) => logical_key.character(),
+        _ => char::from_u32(character).filter(|c| !c.is_control()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -368,6 +401,34 @@ mod tests {
                 key_location,
             };
             assert_eq!(to_key_descriptor(key, modifiers), expected, "{key:?}");
+        }
+    }
+
+    #[test]
+    fn to_typed_char_maps_samples() {
+        use KeyboardKey as K;
+        use KeyboardModifier::{CapsLock, Ctrl, NumLock, Shift};
+
+        let none = KeyboardModifiers::empty();
+        let cases = [
+            // The frontend gives no character.
+            (K::A, 0, none, Some('a')),
+            (K::A, 0, Shift | NumLock, Some('A')),
+            (K::A, 0, CapsLock.into(), Some('A')),
+            (K::A, 0, Shift | CapsLock, Some('a')),
+            (K::Num1, 0, CapsLock.into(), Some('1')),
+            (K::Num1, 0, Shift | CapsLock, Some('!')),
+            (K::A, 0, Ctrl.into(), None),
+            (K::Up, 0, none, None),
+            // The frontend gives a character.
+            (K::Semicolon, 'ö'.into(), none, Some('ö')),
+            (K::A, 1, Ctrl.into(), None),
+            (K::LeftShift, K::LeftShift.as_raw(), none, None),
+        ];
+
+        for (key, character, modifiers, expected) in cases {
+            let typed = to_typed_char(to_key_descriptor(key, modifiers), character, modifiers);
+            assert_eq!(typed, expected, "{key:?} {character} {modifiers:?}");
         }
     }
 }

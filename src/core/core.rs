@@ -470,13 +470,17 @@ impl Ruffle {
         #[cfg(feature = "profiler")]
         profiling::scope!("retro_keyboard_callback::callback");
         let key = util::keyboard::to_key_descriptor(keycode, key_modifiers);
-        let event = if down {
-            PlayerEvent::KeyDown { key }
-        } else {
-            PlayerEvent::KeyUp { key }
-        };
+        if !down {
+            self.queued_events.push_back(PlayerEvent::KeyUp { key });
+            return;
+        }
 
-        self.queued_events.push_back(event);
+        self.queued_events.push_back(PlayerEvent::KeyDown { key });
+        if let Some(code) = util::keyboard::to_text_control(key) {
+            self.queued_events.push_back(PlayerEvent::TextControl { code });
+        } else if let Some(codepoint) = util::keyboard::to_typed_char(key, character, key_modifiers) {
+            self.queued_events.push_back(PlayerEvent::TextInput { codepoint });
+        }
     }
 
     fn finalize_player(
