@@ -1,4 +1,6 @@
-/// Mirrors the private `request_device` in `ruffle_render_wgpu`, minus the GPU profiler's timer features.
+use ruffle_render_wgpu::wgpu_profiler::GpuProfiler;
+
+/// Mirrors the private `request_device` in `ruffle_render_wgpu`.
 pub fn required_limits(
     adapter_limits: &wgpu::Limits,
     adapter_features: wgpu::Features,
@@ -15,7 +17,8 @@ pub fn required_limits(
 
     let optional_features = wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
         | wgpu::Features::TEXTURE_COMPRESSION_BC
-        | wgpu::Features::FLOAT32_FILTERABLE;
+        | wgpu::Features::FLOAT32_FILTERABLE
+        | GpuProfiler::ALL_WGPU_TIMER_FEATURES;
 
     (limits, optional_features & adapter_features)
 }

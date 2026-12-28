@@ -104,6 +104,7 @@ fn build_core() -> anyhow::Result<[(&'static str, PathBuf); 2]> {
     let output = Command::new(env!("CARGO"))
         .args(["build", "--lib", "--message-format=json-render-diagnostics"])
         .args((!cfg!(debug_assertions)).then_some("--release"))
+        .args(cfg!(feature = "profiler").then_some("--features=profiler"))
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .stderr(Stdio::inherit())
         .output()?;

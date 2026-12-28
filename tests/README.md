@@ -4,7 +4,7 @@
 Those play movies in the core with [libretro.py](https://github.com/JesseTG/libretro.py).
 Most of the movies are Ruffle's own tests, from Cargo's checkout of Ruffle.
 
-[`pytest.rs`](pytest.rs) makes each pytest case a test of its own, so filters and `--release` work as usual:
+[`pytest.rs`](pytest.rs) makes each pytest case a test of its own, so filters, `--release`, and `--features` work as usual:
 
 ```sh
 cargo test                                  # Everything
@@ -29,7 +29,7 @@ These environment variables replace what the tests use:
 | Variable                  | Default                                             |
 |---------------------------|-----------------------------------------------------|
 | `RUFFLE_LIBRETRO_PYTHON`  | The Python in `python/.venv`, which uv keeps synced |
-| `RUFFLE_LIBRETRO_CORE`    | The core, built with its default features           |
+| `RUFFLE_LIBRETRO_CORE`    | The core, built with the same profile and features  |
 | `RUFFLE_LIBRETRO_SWFS`    | `tests/tests/swfs` in Cargo's checkout of Ruffle    |
 | `RUST_LOG`                | What the core logs, except for setting up Vulkan    |
 
