@@ -60,3 +60,25 @@ def test_shuts_down_without_its_context() -> None:
         session.run()  # Leaves the block if the core has already shut down.
 
     assert session.is_shutdown
+
+
+def test_keeps_its_image_after_a_panic(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RUST_LOG", "ruffle_libretro=debug")
+
+    # Ruffle's own runner expects this movie to panic too.
+    with RuffleSession("from_gnash/misc-ming.all/get_frame_number_test") as session:
+        for _ in range(10):
+            session.run()  # Leaves the block if the core has already shut down.
+
+    assert session.log is not None
+    messages = [record.getMessage() for record in session.log.records]
+    if not any("panicked" in message for message in messages):
+        pytest.skip("this movie only makes debug builds panic")
+
+    # The frontend can draw the image until it has the core destroy the context.
+    order = [
+        "[ruffle_libretro::core::core] The player panicked earlier, core will now exit.",
+        "[ruffle_libretro::core::core] Core::on_hw_context_destroyed()",
+        "[ruffle_libretro::backend::render::vulkan] VulkanWgpuRenderBackend::drop",
+    ]
+    assert [message for message in messages if message in order] == order

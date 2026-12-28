@@ -193,8 +193,8 @@ impl Core for Ruffle {
             let player = Arc::clone(player);
             let Ok(mut player) = player.lock() else {
                 // libretro-core caught a panic that left the player in an unknown state.
+                // The player stays until `hw_context_destroy`, because the frontend can still draw its last frame.
                 error!("The player panicked earlier, core will now exit.");
-                self.player = Uninitialized;
                 runtime.environment().shutdown();
                 return;
             };
