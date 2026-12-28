@@ -98,7 +98,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes libvulkan1 mesa-vulkan-drivers xvfb
+          sudo apt-get install --yes libvulkan1 mesa-vulkan-drivers vulkan-validationlayers xvfb
 
       # The runners are elevated, so the Vulkan loader ignores VK_DRIVER_FILES. It does look in HKLM.
       - name: Install Mesa (Windows x64)

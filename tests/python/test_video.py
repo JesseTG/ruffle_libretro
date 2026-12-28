@@ -57,6 +57,28 @@ def test_msaa(value: str) -> None:
         assert session.screenshot().std() > 0
 
 
+def test_passes_validation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    settings = tmp_path / "vk_layer_settings.txt"
+    settings.write_text(
+        "khronos_validation.debug_action = VK_DBG_LAYER_ACTION_LOG_MSG\n"
+        "khronos_validation.report_flags = error,info\n"
+    )
+    monkeypatch.setenv("VK_LAYER_SETTINGS_PATH", str(settings))
+    monkeypatch.setenv("VK_INSTANCE_LAYERS", "VK_LAYER_KHRONOS_validation")
+
+    with RuffleSession(GRADIENTS) as session:
+        for _ in range(3):
+            session.run()
+
+    output = capfd.readouterr().out
+    if "Validation Information: " not in output:  # The layer always says what it checks.
+        pytest.skip("Khronos's Vulkan validation layer isn't installed")
+
+    assert "Validation Error: " not in output
+
+
 def test_waits_for_the_frontends_queue(monkeypatch: pytest.MonkeyPatch) -> None:
     with RuffleSession("avm1/looping") as session:
         session.run()
