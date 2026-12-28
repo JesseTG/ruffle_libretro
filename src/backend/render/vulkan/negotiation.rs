@@ -14,6 +14,7 @@ use wgpu_hal::api::Vulkan;
 
 use crate::backend::render::vulkan::global;
 use crate::backend::render::vulkan::util::{PropertiesFormat, QueueFamilies, Queues};
+use crate::backend::render::wgpu::required_limits;
 use crate::backend::render::HardwareRenderError;
 use crate::built_info;
 
@@ -242,13 +243,12 @@ unsafe fn create_device2_impl(
     let entry = global::ENTRY
         .as_ref()
         .expect("ENTRY should've been initialized in create_instance");
-    let instance = global::INSTANCE
+    let hal_instance = global::INSTANCE
         .as_ref()
         .expect("INSTANCE should've been initialized in create_instance")
         .as_hal::<Vulkan>()
-        .expect("INSTANCE should be based on Vulkan")
-        .shared_instance()
-        .raw_instance();
+        .expect("INSTANCE should be based on Vulkan");
+    let instance = hal_instance.shared_instance().raw_instance();
 
     #[cfg(debug_assertions)]
     let _debug_utils = global::DEBUG_UTILS
@@ -363,7 +363,7 @@ unsafe fn create_device2_impl(
         );
     }
 
-    let device = create_logical_device(instance, gpu, &queue_families, |info| {
+    let device = create_logical_device(hal_instance, gpu, &queue_families, |info| {
         let device = {
             #[cfg(feature = "profiler")]
             profiling::scope!("create_device_wrapper");
@@ -580,7 +580,7 @@ unsafe fn select_queue_family(queue_families: &[QueueFamilyProperties]) -> anyho
 }
 
 fn create_logical_device(
-    instance: &ash::Instance,
+    instance: &VulkanInstance,
     physical_device: vk::PhysicalDevice,
     queue_families: &QueueFamilies,
     create_device_wrapper: impl FnOnce(&DeviceCreateInfo) -> ash::Device,
@@ -592,16 +592,16 @@ fn create_logical_device(
         .queue_family_index(queue_families.queue_family_index())
         .queue_priorities(&[1.0f32]); //  The core is free to set its own queue priorities.
 
-    let mut physical_device_vulkan_12_features = vk::PhysicalDeviceVulkan12Features::default();
-    let mut physical_device_features2 =
-        vk::PhysicalDeviceFeatures2::default().push_next(&mut physical_device_vulkan_12_features);
+    // `create_descriptors` tells wgpu that the device has exactly these.
+    let adapter = instance
+        .expose_adapter(physical_device)
+        .ok_or(VulkanNegotiationError::CannotExposePhysicalDevice)?;
+    let (_, features) = required_limits(&adapter.capabilities.limits, adapter.features);
+    let extensions = adapter.adapter.required_device_extensions(features);
+    let mut vulkan_features = adapter.adapter.physical_device_features(&extensions, features);
 
-    unsafe {
-        instance.get_physical_device_features2(physical_device, &mut physical_device_features2);
-    }
-
-    debug!("VkPhysicalDeviceFeatures2: {physical_device_features2:#?}");
-    debug!("VkPhysicalDeviceVulkan12Features: {physical_device_vulkan_12_features:#?}");
+    debug!("Enabling device extensions: {extensions:?}");
+    debug!("Enabling device features: {vulkan_features:#?}");
 
     let presentation_queue_create_info = match queue_families {
         QueueFamilies::Split { present, .. } => {
@@ -618,11 +618,12 @@ fn create_logical_device(
         _ => &queue_create_infos[0..1],
     };
 
+    let extensions_ptr: Vec<*const c_char> = extensions.iter().map(|c| c.as_ptr()).collect();
     let device_create_info = DeviceCreateInfo::default()
         .queue_create_infos(queue_create_infos)
-        .push_next(&mut physical_device_vulkan_12_features)
         // .flags(DeviceCreateFlags) VkDeviceCreateFlags is empty, currently reserved
-        .enabled_extension_names(&[]);
+        .enabled_extension_names(&extensions_ptr);
+    let device_create_info = vulkan_features.add_to_device_create(device_create_info);
 
     Ok(create_device_wrapper(&device_create_info))
 }

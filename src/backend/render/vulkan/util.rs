@@ -187,7 +187,7 @@ pub unsafe fn create_descriptors(
     let (limits, features) = required_limits(&adapter.capabilities.limits, adapter.features);
 
     let open_device = unsafe {
-        let device_extensions = adapter.adapter.required_device_extensions(adapter.features);
+        let device_extensions = adapter.adapter.required_device_extensions(features);
 
         #[cfg(feature = "profiler")]
         profiling::scope!("wgpu::ExposedAdapter<Vulkan>::device_from_raw");
@@ -195,7 +195,7 @@ pub unsafe fn create_descriptors(
             ash::Device::load(shared_instance.raw_instance().fp_v1_0(), device),
             Some(Box::new(|| {})), // The frontend owns the VkDevice.
             &device_extensions,
-            adapter.features,
+            features,
             &limits,
             &Default::default(),
             interface.queue_index(), // libretro_vulkan.h's queue_index is the queue family.
