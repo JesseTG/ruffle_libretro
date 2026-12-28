@@ -1,4 +1,5 @@
 use std::fmt::Debug;
+use std::iter;
 
 use ash::vk;
 #[cfg(feature = "profiler")]
@@ -66,7 +67,10 @@ impl RetroTextureTarget {
             dimension: wgpu::TextureDimension::D2,
             format,
             view_formats: &[format],
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            // libretro_vulkan.h requires the last two.
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
         });
 
         unsafe {
@@ -191,14 +195,27 @@ impl RenderTarget for RetroTextureTarget {
 
     fn submit<I: IntoIterator<Item = wgpu::CommandBuffer>>(
         &self,
-        _device: &wgpu::Device,
+        device: &wgpu::Device,
         queue: &wgpu::Queue,
         command_buffers: I,
         _frame: Self::Frame,
     ) -> wgpu::SubmissionIndex {
         #[cfg(feature = "profiler")]
         profiling::scope!("RetroTextureTarget::submit");
-        queue.submit(command_buffers)
+
+        // Leaves the image in `retro_image.image_layout`, so that the frontend can sample it.
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.transition_resources(
+            iter::empty(),
+            iter::once(wgpu::TextureTransition {
+                texture: &self.texture,
+                selector: None,
+                state: wgpu::TextureUses::RESOURCE,
+            }),
+        );
+
+        // One submission, so that the frontend's video thread can't draw between the two.
+        queue.submit(command_buffers.into_iter().chain([encoder.finish()]))
     }
 }
 
