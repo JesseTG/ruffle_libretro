@@ -31,6 +31,7 @@ use self::util::create_descriptors;
 pub mod ffi;
 mod global;
 pub mod negotiation;
+mod queue;
 pub mod render_interface;
 mod target;
 mod util;
@@ -226,7 +227,10 @@ impl Drop for VulkanWgpuRenderBackend {
                 {
                     #[cfg(feature = "profiler")]
                     profiling::scope!("vkDeviceWaitIdle");
-                    if let Err(e) = device.device_wait_idle() {
+                    self.interface.lock_queue();
+                    let result = device.device_wait_idle();
+                    self.interface.unlock_queue();
+                    if let Err(e) = result {
                         warn!("vkDeviceWaitIdle({:?}) failed with {e}", device.handle());
                     }
                 }

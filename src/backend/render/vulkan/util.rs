@@ -9,6 +9,7 @@ use wgpu_hal::{Api, ExposedAdapter, OpenDevice};
 
 use crate::backend::render::wgpu::required_limits;
 
+use super::queue::load_device;
 use super::render_interface::VulkanRenderInterface;
 
 pub type VulkanInstance = <Vulkan as Api>::Instance;
@@ -174,7 +175,6 @@ pub unsafe fn create_descriptors(
     let instance_hal = instance.as_hal::<Vulkan>().unwrap();
     let shared_instance = instance_hal.shared_instance();
     let gpu = interface.gpu();
-    let device = interface.device();
 
     let adapter = {
         #[cfg(feature = "profiler")]
@@ -192,7 +192,7 @@ pub unsafe fn create_descriptors(
         #[cfg(feature = "profiler")]
         profiling::scope!("wgpu::ExposedAdapter<Vulkan>::device_from_raw");
         adapter.adapter.device_from_raw(
-            ash::Device::load(shared_instance.raw_instance().fp_v1_0(), device),
+            load_device(shared_instance.raw_instance(), interface),
             Some(Box::new(|| {})), // The frontend owns the VkDevice.
             &device_extensions,
             features,

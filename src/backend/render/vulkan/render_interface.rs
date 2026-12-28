@@ -65,6 +65,7 @@ pub enum VulkanRenderInterfaceError {
 }
 
 #[expect(dead_code, reason = "the core doesn't use all of libretro_vulkan.h's interface yet")]
+#[derive(Clone, Copy)]
 pub struct VulkanRenderInterface {
     handle: *mut c_void,
     instance: vk::Instance,

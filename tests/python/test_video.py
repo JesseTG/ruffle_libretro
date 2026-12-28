@@ -1,11 +1,15 @@
 """What the core draws."""
 
 import tomllib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
+from typing import Any
 
 import numpy as np
 import pytest
 from libretro.api.video import HardwareContext
+from libretro.api.video.vulkan import retro_hw_render_interface_vulkan
 from libretro.drivers.video import ArrayVideoDriver
 from PIL import Image
 
@@ -51,6 +55,40 @@ def test_msaa(value: str) -> None:
         session.run()
 
         assert session.screenshot().std() > 0
+
+
+def test_waits_for_the_frontends_queue(monkeypatch: pytest.MonkeyPatch) -> None:
+    with RuffleSession("avm1/looping") as session:
+        session.run()
+
+        interface = session.video.hw_render_interface
+        assert isinstance(interface, retro_hw_render_interface_vulkan)
+        handle, lock, unlock = interface.handle, interface.lock_queue, interface.unlock_queue
+        assert handle and lock and unlock
+
+        locked, drew = Event(), Event()
+        refresh = session.video.refresh
+
+        def use_queue() -> bool:
+            """Act like a frontend's video thread. Return whether the core drew meanwhile."""
+            lock(handle)
+            locked.set()
+            drew_meanwhile = drew.wait(1)
+            unlock(handle)
+            return drew_meanwhile
+
+        def note_refresh(*args: Any) -> None:
+            drew.set()
+            refresh(*args)
+
+        monkeypatch.setattr(session.video, "refresh", note_refresh)
+        with ThreadPoolExecutor() as pool:
+            drew_meanwhile = pool.submit(use_queue)
+            locked.wait()
+            session.run()
+
+        assert drew.is_set()
+        assert not drew_meanwhile.result()
 
 
 def test_shuts_down_without_its_context() -> None:
