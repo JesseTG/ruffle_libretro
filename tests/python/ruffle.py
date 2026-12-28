@@ -24,8 +24,15 @@ def ruffle_test(name: str) -> Path:
     return Path(os.environ["RUFFLE_LIBRETRO_SWFS"], name)
 
 
-def blank_movie(width: float = 550, height: float = 400, fps: float = 24) -> bytearray:
-    """Return a movie of one silent, empty frame."""
+def tag(code: int, body: bytes) -> bytes:
+    """Return one of the tags that a movie consists of."""
+    return struct.pack("<HI", code << 6 | 0x3F, len(body)) + body
+
+
+def blank_movie(
+    width: float = 550, height: float = 400, fps: float = 24, tags: bytes = b""
+) -> bytearray:
+    """Return a movie of one frame, which is silent and empty unless ``tags`` add to it."""
     # The stage is a rectangle in twentieths of a pixel. Each edge gets as many bits as the largest needs.
     edges = (0, round(width * 20), 0, round(height * 20))
     size = max(edges).bit_length() + 1
@@ -34,7 +41,8 @@ def blank_movie(width: float = 550, height: float = 400, fps: float = 24) -> byt
     stage = int(bits.ljust(length * 8, "0"), 2).to_bytes(length)
 
     show_frame, end = 1 << 6, 0
-    body = stage + struct.pack("<HHHH", round(fps * 256), 1, show_frame, end)
+    body = stage + struct.pack("<HH", round(fps * 256), 1)
+    body += tags + struct.pack("<HH", show_frame, end)
     return bytearray(struct.pack("<3sBI", b"FWS", 8, 8 + len(body)) + body)
 
 

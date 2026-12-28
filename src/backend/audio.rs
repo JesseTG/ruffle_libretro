@@ -10,7 +10,8 @@ use std::time::Duration;
 pub struct RetroAudioBackend {
     mixer: AudioMixer,
     playing: bool,
-    output: [i16; Self::MAX_SAMPLES],
+    /// As `f32`, because loud sounds can add up to more than an `i16` holds.
+    output: [f32; Self::MAX_SAMPLES],
     output_samplerate: u32,
     fps: f64,
 }
@@ -26,13 +27,14 @@ impl RetroAudioBackend {
         Self {
             mixer,
             playing: false,
-            output: [0; Self::MAX_SAMPLES],
+            output: [0.0; Self::MAX_SAMPLES],
             output_samplerate,
             fps: 0.0,
         }
     }
 
-    pub fn current_samples(&self) -> Option<&[i16]> {
+    /// Samples from -1.0 to 1.0, which alternate between the left and right channels.
+    pub fn current_samples(&self) -> Option<&[f32]> {
         if !self.fps.is_finite() || self.fps < 1.0 {
             None
         } else {
@@ -43,6 +45,12 @@ impl RetroAudioBackend {
 
         // samples per frame = samples per second / frames per second
     }
+}
+
+/// Converts a sample for a frontend that doesn't take `f32`.
+pub fn to_i16(sample: f32) -> i16 {
+    // `as` turns whatever is out of range, such as 1.0, into the nearest `i16`.
+    (sample * 32768.0).round() as i16
 }
 
 impl AudioBackend for RetroAudioBackend {
@@ -150,6 +158,11 @@ impl AudioBackend for RetroAudioBackend {
             #[cfg(feature = "profiler")]
             profiling::scope!("AudioMixer::mix");
             self.mixer.mix(interval);
+
+            // libretro.h doesn't allow samples outside of this range.
+            for sample in interval {
+                *sample = sample.clamp(-1.0, 1.0);
+            }
         }
     }
 

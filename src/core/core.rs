@@ -26,7 +26,7 @@ use ruffle_render::backend::ViewportDimensions;
 use ruffle_video_software::backend::SoftwareVideoBackend;
 use thiserror::Error as ThisError;
 
-use crate::backend::audio::RetroAudioBackend;
+use crate::backend::audio::{to_i16, RetroAudioBackend};
 use crate::backend::log::RetroLogBackend;
 use crate::backend::render::vulkan::render_interface::get_hw_render_interface_vulkan;
 use crate::backend::render::vulkan::VulkanWgpuRenderBackend;
@@ -215,7 +215,7 @@ impl Core for Ruffle {
 
             Self::render_graphics(&mut player, &geometry, runtime);
 
-            Self::send_audio(&mut player, runtime);
+            self.send_audio(&mut player, runtime);
 
             // TODO: React to changed settings
         }
@@ -356,6 +356,9 @@ impl Ruffle {
                 sample_rate: self.config.sample_rate as f64,
             },
         });
+
+        self.float_audio = env.negotiate_float_audio();
+        debug!("Sending samples as {}", if self.float_audio { "f32" } else { "i16" });
 
         let builder = PlayerBuilder::new()
             .with_movie(movie)
@@ -581,7 +584,7 @@ impl Ruffle {
         }
     }
 
-    fn send_audio(player: &mut Player, runtime: &Runtime<'_>) {
+    fn send_audio(&self, player: &mut Player, runtime: &Runtime<'_>) {
         #[cfg(feature = "profiler")]
         profiling::scope!("retro_run::handle_audio");
         let audio = (player.audio() as &dyn Any)
@@ -592,9 +595,13 @@ impl Ruffle {
             #[cfg(feature = "profiler")]
             profiling::scope!("retro_audio_sample_batch_t");
 
-            // The samples alternate between the left and right channels.
             let (frames, _) = samples.as_chunks::<2>();
-            runtime.audio_sample_batch(frames);
+            if self.float_audio {
+                runtime.audio_sample_batch_float(frames);
+            } else {
+                let frames: Vec<_> = frames.iter().map(|frame| frame.map(to_i16)).collect();
+                runtime.audio_sample_batch(&frames);
+            }
         }
     }
 
