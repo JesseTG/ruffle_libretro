@@ -1,4 +1,5 @@
 use arboard::Clipboard;
+use euclid::Point2D;
 use log::error;
 use ruffle_core::backend::ui::{
     DialogResultFuture, FileFilter, FontDefinition, FullscreenError, LanguageIdentifier, MouseCursor,
@@ -8,6 +9,11 @@ use ruffle_core::font::FontQuery;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 use url::Url;
+
+use self::cursor::Cursors;
+use crate::util::math::Pixels;
+
+mod cursor;
 
 const DOWNLOAD_FAILED_MESSAGE: &str = "Ruffle failed to open or download this file.";
 
@@ -26,20 +32,80 @@ pub struct UiMessage {
 /// so the player's backend has to leave its messages here.
 pub type UiMessageQueue = Arc<Mutex<VecDeque<UiMessage>>>;
 
+/// What the UI looks like in one frame, for a renderer to draw over the movie.
+pub struct UiOutput {
+    /// The textures that egui made, changed or dropped.
+    /// A renderer has to take them all in, even if it draws nothing. Debug builds panic otherwise.
+    pub textures: egui::TexturesDelta,
+    pub primitives: Vec<egui::ClippedPrimitive>,
+    pub pixels_per_point: f32,
+}
+
 pub struct RetroUiBackend {
     clipboard: Clipboard,
     cursor_visible: bool,
     cursor: MouseCursor,
     messages: UiMessageQueue,
+    egui: egui::Context,
+    /// What egui hears of in its next frame.
+    input: egui::RawInput,
+    cursors: Cursors,
 }
 
 impl RetroUiBackend {
     pub fn new(messages: UiMessageQueue) -> Self {
+        let egui = egui::Context::default();
+        let cursors = Cursors::load(&egui);
+
         Self {
             clipboard: Clipboard::new().unwrap(),
             cursor_visible: true,
             cursor: MouseCursor::Arrow,
             messages,
+            egui,
+            input: egui::RawInput::default(),
+            cursors,
+        }
+    }
+
+    /// Tells the UI where the mouse is, in pixels from the stage's top left corner.
+    pub fn move_pointer(&mut self, position: Point2D<i16, Pixels>) {
+        let position = egui::Pos2::from(position.to_f32().to_array());
+        self.input.events.push(egui::Event::PointerMoved(position));
+    }
+
+    /// Runs the UI for one frame, on a stage of this many pixels.
+    pub fn run(&mut self, width: u32, height: u32) -> UiOutput {
+        #[cfg(feature = "profiler")]
+        profiling::scope!("RetroUiBackend::run");
+
+        let size = egui::vec2(width as f32, height as f32);
+        self.input.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size));
+
+        let Self {
+            egui,
+            input,
+            cursors,
+            cursor,
+            cursor_visible,
+            ..
+        } = self;
+        let egui::FullOutput {
+            textures_delta,
+            shapes,
+            pixels_per_point,
+            ..
+        } = egui.run_ui(input.take(), |ui| {
+            // The rest of the UI goes here.
+            if *cursor_visible {
+                cursors.paint(ui.ctx(), *cursor);
+            }
+        });
+
+        UiOutput {
+            textures: textures_delta,
+            primitives: egui.tessellate(shapes, pixels_per_point),
+            pixels_per_point,
         }
     }
 

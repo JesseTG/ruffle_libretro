@@ -526,6 +526,11 @@ impl Ruffle {
         // The player gets them in this frame, before what the mouse did.
         runtime.dispatch_keyboard_events(self);
 
+        // The cursor shows up with the mouse's first move or click.
+        if new_mouse_state.delta != Vector2D::zero() || new_mouse_state.button != self.mouse_state.button {
+            ui_backend(player).move_pointer(new_mouse_state.position);
+        }
+
         if self.mouse_state.delta != Vector2D::zero() {
             self.queued_events.push_back(PlayerEvent::MouseMove {
                 x: new_mouse_state.position.x as f64,
@@ -570,10 +575,16 @@ impl Ruffle {
     }
 
     fn render_graphics(player: &mut Player, geometry: &GameGeometry, runtime: &Runtime<'_>) {
-        if player.needs_render() {
+        let ui = ui_backend(player).run(geometry.base_width, geometry.base_height);
+        (player.renderer_mut() as &mut dyn Any)
+            .downcast_mut::<VulkanWgpuRenderBackend>()
+            .expect("Unexpected RenderBackend implementation")
+            .set_ui(ui);
+
+        {
             #[cfg(feature = "profiler")]
             profiling::scope!("Player::render");
-            player.render();
+            player.render(); // Even if no movie frame ran, as the cursor may have moved.
         }
 
         {
@@ -648,6 +659,12 @@ impl Ruffle {
             error!("Additionally, RETRO_ENVIRONMENT_SET_MESSAGE_EXT failed");
         }
     }
+}
+
+fn ui_backend(player: &mut Player) -> &mut RetroUiBackend {
+    (player.ui_mut() as &mut dyn Any)
+        .downcast_mut::<RetroUiBackend>()
+        .expect("Unexpected UiBackend implementation")
 }
 
 /// Names the environment call that the frontend turned down.

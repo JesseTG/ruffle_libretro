@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::fmt::Debug;
 use std::iter;
 
@@ -9,6 +10,8 @@ use ruffle_render_wgpu::target::RenderTargetFrame;
 use wgpu_core::api::Vulkan;
 
 use super::ffi::retro_vulkan_image;
+use crate::backend::render::ui::UiPainter;
+use crate::backend::ui::UiOutput;
 
 type Error = Box<dyn std::error::Error>;
 
@@ -20,6 +23,8 @@ pub struct RetroTextureTarget {
     create_info: vk::ImageViewCreateInfo<'static>,
     image_view: vk::ImageView,
     retro_image: retro_vulkan_image,
+    /// In a cell, as [`RenderTarget::submit`] draws the UI but only gets `&self`.
+    ui: RefCell<UiPainter>,
 }
 
 #[derive(Debug)]
@@ -72,6 +77,7 @@ impl RetroTextureTarget {
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
         });
+        let ui = RefCell::new(UiPainter::new(device, format));
 
         unsafe {
             let device = get_vk_device(device);
@@ -89,8 +95,14 @@ impl RetroTextureTarget {
                 create_info,
                 image_view,
                 retro_image,
+                ui,
             })
         }
+    }
+
+    /// Sets the UI that goes over the frames from the next submission on.
+    pub fn set_ui(&self, device: &wgpu::Device, queue: &wgpu::Queue, ui: UiOutput) {
+        self.ui.borrow_mut().set(device, queue, ui);
     }
 
     pub fn get_texture(&self) -> &wgpu::Texture {
@@ -198,13 +210,17 @@ impl RenderTarget for RetroTextureTarget {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         command_buffers: I,
-        _frame: Self::Frame,
+        frame: Self::Frame,
     ) -> wgpu::SubmissionIndex {
         #[cfg(feature = "profiler")]
         profiling::scope!("RetroTextureTarget::submit");
 
-        // Leaves the image in `retro_image.image_layout`, so that the frontend can sample it.
+        let mut ui = self.ui.borrow_mut();
         let mut encoder = device.create_command_encoder(&Default::default());
+        let size = [self.size.width, self.size.height];
+        let ui_commands = ui.paint(device, queue, &mut encoder, frame.view(), size);
+
+        // Leaves the image in `retro_image.image_layout`, so that the frontend can sample it.
         encoder.transition_resources(
             iter::empty(),
             iter::once(wgpu::TextureTransition {
@@ -214,8 +230,11 @@ impl RenderTarget for RetroTextureTarget {
             }),
         );
 
-        // One submission, so that the frontend's video thread can't draw between the two.
-        queue.submit(command_buffers.into_iter().chain([encoder.finish()]))
+        // One submission, so that the frontend's video thread can't draw between the steps.
+        let commands = command_buffers.into_iter().chain(ui_commands).chain([encoder.finish()]);
+        let index = queue.submit(commands);
+        ui.free_textures();
+        index
     }
 }
 

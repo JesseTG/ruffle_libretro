@@ -13,8 +13,12 @@ crate-type = ["cdylib"]
 anyhow = "1.0.71"
 arboard = "3.2.0"
 ash = "0.38.0"
+egui = "0.38"
+# Its default features only turn on more of wgpu's backends.
+egui-wgpu = { version = "0.38", default-features = false }
 env_logger = { version = "0.10.0", default-features = false, features = ["regex"] }
 euclid = "0.22.7"
+ico = "0.6"
 libretro = { package = "libretro-core", git = "https://github.com/JesseTG/libretro-core-rs", branch = "jtg/negotiation-subtype-keyboard-reentrancy", default-features = false }
 log = { version = "0.4.17", features = ["std"] }
 profiling = { version = "1.0", features = ["tracy-client"], optional = true }

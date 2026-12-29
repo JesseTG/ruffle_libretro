@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from libretro.api.input import MouseState
 from libretro.api.video import HardwareContext
 from libretro.api.video.vulkan import retro_hw_render_interface_vulkan
 from libretro.drivers.video import ArrayVideoDriver
@@ -64,12 +65,17 @@ def test_passes_validation(
     settings.write_text(
         "khronos_validation.debug_action = VK_DBG_LAYER_ACTION_LOG_MSG\n"
         "khronos_validation.report_flags = error,info\n"
+        # Naga breaks this rule in egui's shader, and wgpu mutes it too.
+        # See https://github.com/gfx-rs/wgpu/issues/7696.
+        "khronos_validation.message_id_filter = VUID-StandaloneSpirv-None-10684\n"
     )
     monkeypatch.setenv("VK_LAYER_SETTINGS_PATH", str(settings))
     monkeypatch.setenv("VK_INSTANCE_LAYERS", "VK_LAYER_KHRONOS_validation")
 
     with RuffleSession(GRADIENTS) as session:
+        session.run()
         for _ in range(3):
+            session.mouse = MouseState(x=1, y=1)  # The cursor shows up once the mouse moves.
             session.run()
 
     output = capfd.readouterr().out

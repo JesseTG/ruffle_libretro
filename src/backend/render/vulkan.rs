@@ -23,6 +23,7 @@ use ruffle_render_wgpu::descriptors::Descriptors;
 use wgpu_hal::api::Vulkan;
 
 use crate::backend::render::vulkan::render_interface::VulkanRenderInterface;
+use crate::backend::ui::UiOutput;
 
 use self::ffi::retro_hw_render_interface_vulkan;
 use self::target::RetroTextureTarget;
@@ -64,6 +65,14 @@ impl VulkanWgpuRenderBackend {
                 descriptors,
             })
         }
+    }
+
+    /// Sets the UI that goes over the movie from the next frame on.
+    pub fn set_ui(&mut self, ui: UiOutput) {
+        #[cfg(feature = "profiler")]
+        profiling::scope!("VulkanWgpuRenderBackend::set_ui");
+        let (device, queue) = (&self.descriptors.device, &self.descriptors.queue);
+        self.backend.target().set_ui(device, queue, ui);
     }
 }
 
