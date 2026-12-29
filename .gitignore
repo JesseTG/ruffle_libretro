@@ -11,3 +11,6 @@ __pycache__/
 
 # Tracy
 *.tracy
+
+# VS Code
+.vscode/
