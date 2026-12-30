@@ -389,14 +389,15 @@ impl Ruffle {
         Ok(())
     }
 
-    /// Sets up a player with the current core options.
+    /// Sets up a player with the current core options and the frontend's language.
     /// `finalize_player` adds what depends on the frontend's audio and video.
     fn player_builder(&self, movie: SwfMovieData, env: &mut Environment<'_>) -> anyhow::Result<PlayerBuilder> {
         let dimensions = viewport_dimensions(&movie);
+        let language = util::language::to_language_identifier(env.language().unwrap_or_default());
 
         let builder = PlayerBuilder::new()
             .with_movie(movie)
-            .with_ui(RetroUiBackend::new(self.ui_messages.clone()))
+            .with_ui(RetroUiBackend::new(self.ui_messages.clone(), language))
             .with_log(RetroLogBackend::new())
             .with_video(SoftwareVideoBackend::new())
             .with_autoplay(self.config.autoplay)

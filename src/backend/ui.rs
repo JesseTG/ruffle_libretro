@@ -3,7 +3,7 @@ use euclid::Point2D;
 use log::error;
 use ruffle_core::backend::ui::{
     DialogResultFuture, FileFilter, FontDefinition, FullscreenError, LanguageIdentifier, MouseCursor,
-    MultiDialogResultFuture, US_ENGLISH, UiBackend,
+    MultiDialogResultFuture, UiBackend,
 };
 use ruffle_core::font::FontQuery;
 use std::collections::VecDeque;
@@ -46,6 +46,8 @@ pub struct RetroUiBackend {
     cursor_visible: bool,
     cursor: MouseCursor,
     messages: UiMessageQueue,
+    /// What the frontend's language was when it loaded or reset the game.
+    language: LanguageIdentifier,
     egui: egui::Context,
     /// What egui hears of in its next frame.
     input: egui::RawInput,
@@ -53,7 +55,7 @@ pub struct RetroUiBackend {
 }
 
 impl RetroUiBackend {
-    pub fn new(messages: UiMessageQueue) -> Self {
+    pub fn new(messages: UiMessageQueue, language: LanguageIdentifier) -> Self {
         let egui = egui::Context::default();
         let cursors = Cursors::load(&egui);
 
@@ -62,6 +64,7 @@ impl RetroUiBackend {
             cursor_visible: true,
             cursor: MouseCursor::Arrow,
             messages,
+            language,
             egui,
             input: egui::RawInput::default(),
             cursors,
@@ -161,8 +164,7 @@ impl UiBackend for RetroUiBackend {
     fn close_virtual_keyboard(&self) {}
 
     fn language(&self) -> LanguageIdentifier {
-        // shortcut: always US English, ask RETRO_ENVIRONMENT_GET_LANGUAGE once localized content matters
-        US_ENGLISH.clone()
+        self.language.clone()
     }
 
     fn display_unsupported_video(&self, url: Url) {
