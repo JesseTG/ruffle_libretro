@@ -324,18 +324,54 @@ pub fn to_key_descriptor(key: KeyboardKey, modifiers: KeyboardModifiers) -> KeyD
     }
 }
 
-/// The edit that pressing `key` makes in a text field, if any.
-// shortcut: no selection, whole-word or clipboard keys, port the rest of Ruffle's
-// winit_to_ruffle_text_control once someone needs them
-pub fn to_text_control(key: KeyDescriptor) -> Option<TextControlCode> {
-    match key.logical_key {
-        LogicalKey::Named(NamedKey::Enter) => Some(TextControlCode::Enter),
-        LogicalKey::Named(NamedKey::Backspace) => Some(TextControlCode::Backspace),
-        LogicalKey::Named(NamedKey::Delete) => Some(TextControlCode::Delete),
-        LogicalKey::Named(NamedKey::ArrowLeft) => Some(TextControlCode::MoveLeft),
-        LogicalKey::Named(NamedKey::ArrowRight) => Some(TextControlCode::MoveRight),
-        LogicalKey::Named(NamedKey::Home) => Some(TextControlCode::MoveLeftLine),
-        LogicalKey::Named(NamedKey::End) => Some(TextControlCode::MoveRightLine),
+/// What pressing `key` does in a text field besides typing, if anything.
+///
+/// Adapted from Ruffle's `winit_to_ruffle_text_control`.
+pub fn to_text_control(key: KeyDescriptor, modifiers: KeyboardModifiers) -> Option<TextControlCode> {
+    use KeyboardModifier::{Alt, Ctrl, Meta, Shift};
+    use NamedKey as N;
+    use PhysicalKey as P;
+    use TextControlCode as T;
+
+    let shift = modifiers.contains(Shift);
+    let ctrl = modifiers.contains(Ctrl) || (cfg!(target_os = "macos") && modifiers.contains(Meta));
+
+    if ctrl && !modifiers.contains(Alt) {
+        // Ctrl+Alt is AltGr on Windows, which types a letter of its own in some layouts.
+        match key.physical_key {
+            P::KeyA => return Some(T::SelectAll),
+            P::KeyC => return Some(T::Copy),
+            P::KeyV => return Some(T::Paste),
+            P::KeyX => return Some(T::Cut),
+            _ => {}
+        }
+    }
+
+    let LogicalKey::Named(key) = key.logical_key else {
+        return None;
+    };
+    match (key, ctrl, shift) {
+        (N::Enter, _, _) => Some(T::Enter),
+        (N::Backspace, false, _) => Some(T::Backspace),
+        (N::Backspace, true, _) => Some(T::BackspaceWord),
+        (N::Delete, false, _) => Some(T::Delete),
+        (N::Delete, true, _) => Some(T::DeleteWord),
+        (N::ArrowLeft, false, false) => Some(T::MoveLeft),
+        (N::ArrowLeft, true, false) => Some(T::MoveLeftWord),
+        (N::ArrowLeft, false, true) => Some(T::SelectLeft),
+        (N::ArrowLeft, true, true) => Some(T::SelectLeftWord),
+        (N::ArrowRight, false, false) => Some(T::MoveRight),
+        (N::ArrowRight, true, false) => Some(T::MoveRightWord),
+        (N::ArrowRight, false, true) => Some(T::SelectRight),
+        (N::ArrowRight, true, true) => Some(T::SelectRightWord),
+        (N::Home, false, false) => Some(T::MoveLeftLine),
+        (N::Home, true, false) => Some(T::MoveLeftDocument),
+        (N::Home, false, true) => Some(T::SelectLeftLine),
+        (N::Home, true, true) => Some(T::SelectLeftDocument),
+        (N::End, false, false) => Some(T::MoveRightLine),
+        (N::End, true, false) => Some(T::MoveRightDocument),
+        (N::End, false, true) => Some(T::SelectRightLine),
+        (N::End, true, true) => Some(T::SelectRightDocument),
         _ => None,
     }
 }
@@ -401,6 +437,45 @@ mod tests {
                 key_location,
             };
             assert_eq!(to_key_descriptor(key, modifiers), expected, "{key:?}");
+        }
+    }
+
+    #[test]
+    fn to_text_control_maps_samples() {
+        use KeyboardKey as K;
+        use KeyboardModifier::{Alt, CapsLock, Ctrl, Meta, NumLock, Shift};
+        use TextControlCode as T;
+
+        let none = KeyboardModifiers::empty();
+        let cases = [
+            (K::A, none, None),
+            (K::A, Shift.into(), None),
+            (K::A, Ctrl.into(), Some(T::SelectAll)),
+            (K::A, Ctrl | Alt, None),
+            (K::B, Ctrl.into(), None),
+            (K::C, Ctrl | CapsLock, Some(T::Copy)),
+            (K::V, Ctrl | NumLock, Some(T::Paste)),
+            (K::V, Meta.into(), cfg!(target_os = "macos").then_some(T::Paste)),
+            (K::X, Ctrl.into(), Some(T::Cut)),
+            (K::Return, none, Some(T::Enter)),
+            (K::Backspace, none, Some(T::Backspace)),
+            (K::Backspace, Ctrl.into(), Some(T::BackspaceWord)),
+            (K::Delete, none, Some(T::Delete)),
+            (K::Delete, Ctrl.into(), Some(T::DeleteWord)),
+            (K::Left, none, Some(T::MoveLeft)),
+            (K::Left, Shift.into(), Some(T::SelectLeft)),
+            (K::Right, Ctrl.into(), Some(T::MoveRightWord)),
+            (K::Right, Ctrl | Shift, Some(T::SelectRightWord)),
+            (K::Home, none, Some(T::MoveLeftLine)),
+            (K::Home, Ctrl | Shift, Some(T::SelectLeftDocument)),
+            (K::End, Shift.into(), Some(T::SelectRightLine)),
+            (K::End, Ctrl.into(), Some(T::MoveRightDocument)),
+            (K::Up, none, None),
+        ];
+
+        for (key, modifiers, expected) in cases {
+            let control = to_text_control(to_key_descriptor(key, modifiers), modifiers);
+            assert_eq!(control, expected, "{key:?} {modifiers:?}");
         }
     }
 

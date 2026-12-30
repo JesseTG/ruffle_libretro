@@ -523,7 +523,7 @@ impl Ruffle {
         }
 
         self.queued_events.push_back(PlayerEvent::KeyDown { key });
-        if let Some(code) = util::keyboard::to_text_control(key) {
+        if let Some(code) = util::keyboard::to_text_control(key, key_modifiers) {
             self.queued_events.push_back(PlayerEvent::TextControl { code });
         } else if let Some(codepoint) = util::keyboard::to_typed_char(key, character, key_modifiers) {
             self.queued_events.push_back(PlayerEvent::TextInput { codepoint });

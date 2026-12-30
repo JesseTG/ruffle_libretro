@@ -60,13 +60,17 @@ MODIFIERS = {
 
 # What the keys do in a text field.
 EDITS = {
-    "Backspace": Key.BACKSPACE,
-    "Delete": Key.DELETE,
-    "Enter": Key.RETURN,
-    "MoveLeft": Key.LEFT,
-    "MoveLeftLine": Key.HOME,
-    "MoveRight": Key.RIGHT,
-    "MoveRightLine": Key.END,
+    "Backspace": (Key.BACKSPACE, KeyModifier.NONE),
+    "Delete": (Key.DELETE, KeyModifier.NONE),
+    "Enter": (Key.RETURN, KeyModifier.NONE),
+    "MoveLeft": (Key.LEFT, KeyModifier.NONE),
+    "MoveLeftLine": (Key.HOME, KeyModifier.NONE),
+    "MoveRight": (Key.RIGHT, KeyModifier.NONE),
+    "MoveRightDocument": (Key.END, KeyModifier.CTRL),
+    "MoveRightLine": (Key.END, KeyModifier.NONE),
+    "SelectAll": (Key.A, KeyModifier.CTRL),
+    "SelectLeft": (Key.LEFT, KeyModifier.SHIFT),
+    "SelectRight": (Key.RIGHT, KeyModifier.SHIFT),
 }
 
 SHIFTED, UNSHIFTED = '~!@#$%^&*()_+{}|:"<>?', "`1234567890-=[]\\;',./"
@@ -127,9 +131,9 @@ class _User:
             case {"type": "KeyDown" | "KeyUp" as kind, "key": key}:
                 self.key(kind == "KeyDown", key)
             case {"type": "TextInput", "codepoint": str(character)}:
-                self.press(Key.UNKNOWN, character)
+                self.press(Key.UNKNOWN, character=character)
             case {"type": "TextControl", "code": str(code)}:
-                self.press(EDITS[code])
+                self.press(*EDITS[code])
             case _:
                 raise ValueError(f"libretro has no equivalent of {event}")
 
@@ -168,11 +172,13 @@ class _User:
             *(
                 {"type": "TextControl", "code": code}
                 for code, edit in EDITS.items()
-                if edit == key
+                if edit == (key, self.held)
             ),
         ]
 
-    def press(self, key: Key, character: str = "\0") -> None:
-        self.session.input.keyboard_event(True, key, character, self.held)
+    def press(
+        self, key: Key, modifiers: KeyModifier = KeyModifier.NONE, character: str = "\0"
+    ) -> None:
+        self.session.input.keyboard_event(True, key, character, self.held | modifiers)
         self.session.run(0)
-        self.session.input.keyboard_event(False, key, character, self.held)
+        self.session.input.keyboard_event(False, key, character, self.held | modifiers)
