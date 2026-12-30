@@ -1,10 +1,10 @@
+use ruffle_core::FloatDuration;
 use ruffle_core::backend::audio::{
     AudioBackend, AudioMixer, DecodeError, RegisterError, SoundHandle, SoundInstanceHandle, SoundStreamInfo,
     SoundTransform, Substream,
 };
 use ruffle_core::swf::{Sound, SoundFormat, SoundInfo, SoundStreamHead};
 use ruffle_core::tag_utils::SwfSlice;
-use ruffle_core::FloatDuration;
 use std::time::Duration;
 
 pub struct RetroAudioBackend {

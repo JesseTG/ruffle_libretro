@@ -1,29 +1,29 @@
-use std::ffi::{c_char, c_uint, c_void, CStr};
+use std::ffi::{CStr, c_char, c_uint, c_void};
 use std::fmt::Debug;
 
 use anyhow::{anyhow, bail, ensure};
+use ash::StaticFn;
 use ash::khr::surface;
 use ash::vk::{self, DeviceCreateInfo, DeviceQueueCreateInfo, QueueFamilyProperties, QueueFlags, SurfaceKHR};
 use ash::vk::{ApplicationInfo, PFN_vkGetInstanceProcAddr};
-use ash::StaticFn;
 use libretro::{Environment, HwRenderContextNegotiationInterfaceType};
 use log::{debug, error, info, log_enabled, warn};
 use thiserror::Error as ThisError;
 use wgpu::InstanceFlags;
 use wgpu_hal::api::Vulkan;
 
+use crate::backend::render::HardwareRenderError;
 use crate::backend::render::vulkan::global;
 use crate::backend::render::vulkan::util::{PropertiesFormat, QueueFamilies, Queues};
 use crate::backend::render::wgpu::required_limits;
-use crate::backend::render::HardwareRenderError;
 use crate::built_info;
 
 use super::ffi::{
+    RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN, RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN_VERSION,
     retro_hw_render_context_negotiation_interface_vulkan, retro_vulkan_context, retro_vulkan_create_device_wrapper_t,
-    retro_vulkan_create_instance_wrapper_t, RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN,
-    RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN_VERSION,
+    retro_vulkan_create_instance_wrapper_t,
 };
-use super::util::{get_android_sdk_version, QueueFamily, VulkanInstance};
+use super::util::{QueueFamily, VulkanInstance, get_android_sdk_version};
 
 #[derive(ThisError, Debug)]
 pub enum VulkanNegotiationError {
@@ -216,7 +216,9 @@ unsafe extern "C" fn create_device(
     _num_required_device_layers: c_uint,
     _required_features: *const vk::PhysicalDeviceFeatures,
 ) -> bool {
-    warn!("create_device is not supported due to its inability to specify instance extensions. If you see this, the core will likely fail.");
+    warn!(
+        "create_device is not supported due to its inability to specify instance extensions. If you see this, the core will likely fail."
+    );
     false
 }
 

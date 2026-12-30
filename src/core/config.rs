@@ -1,6 +1,6 @@
 use crate::options::{FileAccessPolicy, WebBrowserAccess};
-use ruffle_core::config::Letterbox;
 use ruffle_core::LoadBehavior;
+use ruffle_core::config::Letterbox;
 use std::time::Duration;
 
 pub struct Config {
@@ -33,8 +33,8 @@ impl Config {
 
 pub mod defaults {
     use crate::options::{FileAccessPolicy, WebBrowserAccess};
-    use ruffle_core::config::Letterbox;
     use ruffle_core::LoadBehavior;
+    use ruffle_core::config::Letterbox;
     use std::time::Duration;
 
     pub const AUTOPLAY: bool = true;

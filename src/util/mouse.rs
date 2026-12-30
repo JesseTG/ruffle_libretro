@@ -1,4 +1,4 @@
-use euclid::{vec2, Point2D, Vector2D};
+use euclid::{Point2D, Vector2D, vec2};
 use libretro::{GameGeometry, MouseAxis, MouseButton as RetroMouseButton, MouseWheel, Runtime};
 use ruffle_core::events::{MouseButton, MouseWheelDelta};
 

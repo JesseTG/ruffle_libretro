@@ -3,7 +3,7 @@ use euclid::Point2D;
 use log::error;
 use ruffle_core::backend::ui::{
     DialogResultFuture, FileFilter, FontDefinition, FullscreenError, LanguageIdentifier, MouseCursor,
-    MultiDialogResultFuture, UiBackend, US_ENGLISH,
+    MultiDialogResultFuture, US_ENGLISH, UiBackend,
 };
 use ruffle_core::font::FontQuery;
 use std::collections::VecDeque;

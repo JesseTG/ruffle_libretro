@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::LazyLock;
 
-use anyhow::{ensure, Context};
+use anyhow::{Context, ensure};
 use libtest_mimic::{Arguments, Completion, Failed, Trial};
 use serde_json::Value;
 

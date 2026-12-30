@@ -2,7 +2,7 @@
 
 use std::io;
 
-use egui::{pos2, Color32, ColorImage, Context, Id, LayerId, Order, Rect, TextureHandle, TextureOptions, Vec2};
+use egui::{Color32, ColorImage, Context, Id, LayerId, Order, Rect, TextureHandle, TextureOptions, Vec2, pos2};
 use ruffle_core::backend::ui::MouseCursor;
 
 // From the "Original Classic Win2000/XP Cursor Set"

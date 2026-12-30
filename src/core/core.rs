@@ -29,17 +29,17 @@ use ruffle_render::backend::ViewportDimensions;
 use ruffle_video_software::backend::SoftwareVideoBackend;
 use thiserror::Error as ThisError;
 
-use crate::backend::audio::{to_i16, RetroAudioBackend};
+use crate::backend::audio::{RetroAudioBackend, to_i16};
 use crate::backend::log::RetroLogBackend;
-use crate::backend::render::vulkan::render_interface::get_hw_render_interface_vulkan;
-use crate::backend::render::vulkan::{VulkanContext, VulkanWgpuRenderBackend};
 use crate::backend::render::HardwareRenderError::UnsupportedHardwareContext;
 use crate::backend::render::enable_hw_render;
+use crate::backend::render::vulkan::render_interface::get_hw_render_interface_vulkan;
+use crate::backend::render::vulkan::{VulkanContext, VulkanWgpuRenderBackend};
 use crate::backend::storage::{RetroVfsStorageBackend, StorageError};
 use crate::backend::ui::{RetroUiBackend, UiMessage};
 use crate::core::config::defaults;
 use crate::core::state::PlayerState::*;
-use crate::core::{input, Ruffle};
+use crate::core::{Ruffle, input};
 use crate::options::{self, FileAccessPolicy, WebBrowserAccess};
 use crate::{built_info, util};
 
@@ -422,7 +422,7 @@ impl Ruffle {
 
                 env.set_message_ext(message);
                 builder.with_storage(Box::new(MemoryStorageBackend::new()))
-            },
+            }
         };
 
         Ok(builder)
@@ -503,7 +503,9 @@ impl Ruffle {
         } = event;
         let character = character.as_raw();
 
-        debug!("retro_keyboard_callback_fn(down = {down}, keycode = {keycode:?}, character = {character}, key_modifiers = {key_modifiers:?})");
+        debug!(
+            "retro_keyboard_callback_fn(down = {down}, keycode = {keycode:?}, character = {character}, key_modifiers = {key_modifiers:?})"
+        );
         #[cfg(feature = "profiler")]
         profiling::scope!("retro_keyboard_callback::callback");
         let key = util::keyboard::to_key_descriptor(keycode, key_modifiers);

@@ -6,7 +6,7 @@ use thiserror::Error as ThisError;
 
 use crate::backend::render::HardwareRenderError;
 
-use super::ffi::{retro_hw_render_interface_vulkan, retro_vulkan_image, RETRO_HW_RENDER_INTERFACE_VULKAN_VERSION};
+use super::ffi::{RETRO_HW_RENDER_INTERFACE_VULKAN_VERSION, retro_hw_render_interface_vulkan, retro_vulkan_image};
 
 use self::VulkanRenderInterfaceError::*;
 
