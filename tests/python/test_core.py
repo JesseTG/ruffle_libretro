@@ -111,7 +111,6 @@ def test_loads_again() -> None:
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="this is about Linux")
-@pytest.mark.xfail(reason="the core's clipboard needs an X server")
 def test_loads_without_a_display(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DISPLAY", raising=False)
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)

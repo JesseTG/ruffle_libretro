@@ -1,6 +1,4 @@
-use arboard::Clipboard;
 use euclid::Point2D;
-use log::error;
 use ruffle_core::backend::ui::{
     DialogResultFuture, FileFilter, FontDefinition, FullscreenError, LanguageIdentifier, MouseCursor,
     MultiDialogResultFuture, UiBackend,
@@ -42,7 +40,9 @@ pub struct UiOutput {
 }
 
 pub struct RetroUiBackend {
-    clipboard: Clipboard,
+    /// What the movie copied last. It stays in the core.
+    // TODO: Use the system's clipboard once libretro has an interface for it.
+    clipboard: String,
     cursor_visible: bool,
     cursor: MouseCursor,
     messages: UiMessageQueue,
@@ -60,7 +60,7 @@ impl RetroUiBackend {
         let cursors = Cursors::load(&egui);
 
         Self {
-            clipboard: Clipboard::new().unwrap(),
+            clipboard: String::new(),
             cursor_visible: true,
             cursor: MouseCursor::Arrow,
             messages,
@@ -137,13 +137,11 @@ impl UiBackend for RetroUiBackend {
     }
 
     fn clipboard_content(&mut self) -> String {
-        todo!()
+        self.clipboard.clone()
     }
 
     fn set_clipboard_content(&mut self, content: String) {
-        if let Err(error) = self.clipboard.set_text(content) {
-            error!("[ruffle] Failed to set clipboard content: {error}");
-        }
+        self.clipboard = content;
     }
 
     fn set_fullscreen(&mut self, _is_full: bool) -> Result<(), FullscreenError> {
@@ -192,5 +190,21 @@ impl UiBackend for RetroUiBackend {
 
     fn close_file_dialog(&mut self) {
         todo!("Close file dialog")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clipboard_keeps_what_the_movie_copied() {
+        let mut ui = RetroUiBackend::new(UiMessageQueue::default(), LanguageIdentifier::default());
+        assert!(!ui.clipboard_available());
+
+        ui.set_clipboard_content("text".to_string());
+
+        assert!(ui.clipboard_available());
+        assert_eq!(ui.clipboard_content(), "text");
     }
 }

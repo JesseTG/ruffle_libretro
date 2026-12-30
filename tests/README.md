@@ -22,7 +22,6 @@ Once a bug is fixed, its case fails until you remove the `xfail` mark.
 - A Vulkan driver. Mesa's lavapipe will do. Without one, the tests fail.
 - Khronos's validation layer, which comes with the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home).
   Without it, `test_passes_validation` is ignored.
-- On Linux, an X server for the core's clipboard. `xvfb-run cargo test` starts one.
 
 ## Settings
 

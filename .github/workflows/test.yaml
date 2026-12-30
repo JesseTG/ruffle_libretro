@@ -98,7 +98,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes libvulkan1 mesa-vulkan-drivers vulkan-validationlayers xvfb
+          sudo apt-get install --yes libvulkan1 mesa-vulkan-drivers vulkan-validationlayers
 
       # The runners are elevated, so the Vulkan loader ignores VK_DRIVER_FILES. It does look in HKLM.
       - name: Install Mesa (Windows x64)
@@ -188,13 +188,11 @@ jobs:
       - name: Test
         shell: bash
         env:
-          # The core's clipboard needs an X server on Linux.
-          WRAPPER: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }}
           ARGS: ${{ matrix.profile == 'release' && '--release --test pytest' || '' }}
         run: |
           # The tests find the Vulkan loader with this on macOS, which clears it for every new shell.
           export DYLD_FALLBACK_LIBRARY_PATH="$RUNNER_TEMP/vulkan/lib:/usr/local/lib:/usr/lib"
-          $WRAPPER cargo test --locked $ARGS
+          cargo test --locked $ARGS
 
       - name: Upload Failed Screenshots
         if: failure()

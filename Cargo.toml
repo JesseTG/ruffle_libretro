@@ -11,7 +11,6 @@ crate-type = ["cdylib"]
 
 [dependencies]
 anyhow = "1.0.71"
-arboard = "3.2.0"
 ash = "0.38.0"
 egui = "0.38"
 # Its default features only turn on more of wgpu's backends.
