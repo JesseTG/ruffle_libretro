@@ -77,6 +77,8 @@ def test_passes_validation(
         for _ in range(3):
             session.mouse = MouseState(x=1, y=1)  # The cursor shows up once the mouse moves.
             session.run()
+        session.reset()
+        session.run()
 
     output = capfd.readouterr().out
     if "Validation Information: " not in output:  # The layer always says what it checks.
@@ -145,6 +147,6 @@ def test_keeps_its_image_after_a_panic(monkeypatch: pytest.MonkeyPatch) -> None:
     order = [
         "[ruffle_libretro::core::core] The player panicked earlier, core will now exit.",
         "[ruffle_libretro::core::core] Core::on_hw_context_destroyed()",
-        "[ruffle_libretro::backend::render::vulkan] VulkanWgpuRenderBackend::drop",
+        "[ruffle_libretro::backend::render::vulkan] VulkanContext::drop",
     ]
     assert [message for message in messages if message in order] == order

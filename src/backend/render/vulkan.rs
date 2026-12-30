@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::error::Error;
 use std::num::NonZeroU32;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use libretro::GameGeometry;
@@ -20,13 +21,12 @@ use ruffle_render::quality::StageQuality;
 use ruffle_render::shape_utils::DistilledShape;
 use ruffle_render_wgpu::backend::WgpuRenderBackend;
 use ruffle_render_wgpu::descriptors::Descriptors;
-use wgpu_hal::api::Vulkan;
 
 use crate::backend::render::vulkan::render_interface::VulkanRenderInterface;
 use crate::backend::ui::UiOutput;
 
 use self::ffi::retro_hw_render_interface_vulkan;
-use self::target::RetroTextureTarget;
+use self::target::{RetroImage, RetroTextureTarget};
 use self::util::create_descriptors;
 
 pub mod ffi;
@@ -37,41 +37,57 @@ pub mod render_interface;
 mod target;
 mod util;
 
-pub struct VulkanWgpuRenderBackend {
-    backend: WgpuRenderBackend<RetroTextureTarget>,
+/// The frontend's hardware context, and the image that it shows.
+///
+/// Each player gets its own renderer, but they all share this.
+pub struct VulkanContext {
     interface: VulkanRenderInterface,
     descriptors: Arc<Descriptors>,
+    image: Rc<RetroImage>,
 }
 
-impl VulkanWgpuRenderBackend {
+pub struct VulkanWgpuRenderBackend {
+    backend: WgpuRenderBackend<RetroTextureTarget>,
+    context: Rc<VulkanContext>,
+}
+
+impl VulkanContext {
     #[expect(static_mut_refs, reason = "the frontend calls the core from one thread at a time")]
     pub fn new(geometry: &GameGeometry, hw_render: &retro_hw_render_interface_vulkan) -> Result<Self, Box<dyn Error>> {
         #[cfg(feature = "profiler")]
-        profiling::scope!("VulkanWgpuRenderBackend::new");
+        profiling::scope!("VulkanContext::new");
         let interface = VulkanRenderInterface::new(hw_render)?;
 
         unsafe {
             let instance = global::INSTANCE.as_ref().unwrap();
             let descriptors = create_descriptors(instance, &interface)?;
             let (width, height) = (geometry.base_width, geometry.base_height);
-            let target =
-                RetroTextureTarget::new(&descriptors.device, (width, height), wgpu::TextureFormat::Rgba8Unorm)?;
-            let descriptors = Arc::new(descriptors);
-            let backend = WgpuRenderBackend::new(descriptors.clone(), target)?;
+            let image = RetroImage::new(&descriptors.device, (width, height), wgpu::TextureFormat::Rgba8Unorm)?;
 
             Ok(Self {
-                backend,
                 interface,
-                descriptors,
+                descriptors: Arc::new(descriptors),
+                image: Rc::new(image),
             })
         }
+    }
+}
+
+impl VulkanWgpuRenderBackend {
+    pub fn new(context: Rc<VulkanContext>) -> Result<Self, Box<dyn Error>> {
+        #[cfg(feature = "profiler")]
+        profiling::scope!("VulkanWgpuRenderBackend::new");
+        let target = RetroTextureTarget::new(&context.descriptors.device, context.image.clone());
+        let backend = WgpuRenderBackend::new(context.descriptors.clone(), target)?;
+
+        Ok(Self { backend, context })
     }
 
     /// Sets the UI that goes over the movie from the next frame on.
     pub fn set_ui(&mut self, ui: UiOutput) {
         #[cfg(feature = "profiler")]
         profiling::scope!("VulkanWgpuRenderBackend::set_ui");
-        let (device, queue) = (&self.descriptors.device, &self.descriptors.queue);
+        let (device, queue) = (&self.context.descriptors.device, &self.context.descriptors.queue);
         self.backend.target().set_ui(device, queue, ui);
     }
 }
@@ -144,8 +160,8 @@ impl RenderBackend for VulkanWgpuRenderBackend {
         profiling::scope!("VulkanWgpuRenderBackend::submit_frame");
         self.backend.submit_frame(clear, commands, cache_entries);
         let target = self.backend.target();
-        let queue_index = self.interface.queue_index();
-        self.interface.set_image(target.get_retro_image(), &[], queue_index);
+        let interface = &self.context.interface;
+        interface.set_image(target.get_retro_image(), &[], interface.queue_index());
     }
 
     fn create_empty_texture(&mut self, width: NonZeroU32, height: NonZeroU32) -> Result<BitmapHandle, RuffleError> {
@@ -220,12 +236,12 @@ impl RenderBackend for VulkanWgpuRenderBackend {
     }
 }
 
-impl Drop for VulkanWgpuRenderBackend {
+impl Drop for VulkanContext {
     #[expect(static_mut_refs, reason = "the frontend calls the core from one thread at a time")]
     fn drop(&mut self) {
-        debug!("VulkanWgpuRenderBackend::drop");
+        debug!("VulkanContext::drop");
         #[cfg(feature = "profiler")]
-        profiling::scope!("VulkanWgpuRenderBackend::drop");
+        profiling::scope!("VulkanContext::drop");
         unsafe {
             if global::DEVICE.is_none() {
                 return;
@@ -244,11 +260,8 @@ impl Drop for VulkanWgpuRenderBackend {
                     }
                 }
 
+                // The image goes after this function, once nothing draws it anymore.
                 self.interface.wait_sync_index();
-                let device = &self.descriptors.device;
-                let device = device.as_hal::<Vulkan>().unwrap().raw_device().clone();
-                device.destroy_image_view(self.backend.target().get_image_view(), None);
-                // Do *not* destroy the VkImage associated with this VkImageView; we didn't create it, wgpu did
             } // Scoped to prevent misuse after being dropped
 
             // Also, don't destroy the underlying VkInstance or VkDevice.

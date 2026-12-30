@@ -32,6 +32,15 @@ def test_keeps_save_data(tmp_path: Path) -> None:
     assert play(path) == expected("output2.txt")
 
 
+def test_keeps_save_data_after_reset(tmp_path: Path) -> None:
+    with RuffleSession(NAME, path=ExplicitPathDriver(save=tmp_path)) as session:
+        session.run()
+        session.reset()
+        session.run()
+
+        assert session.traces == expected("output1.txt") + expected("output2.txt")
+
+
 def test_forgets_save_data_without_a_directory() -> None:
     assert play(None) == expected("output1.txt")
     assert play(None) == expected("output1.txt")

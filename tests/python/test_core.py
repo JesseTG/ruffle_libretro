@@ -73,7 +73,6 @@ def test_plays_at_the_movies_pace() -> None:
         assert session.traces == ["1", "2", "1"]
 
 
-@pytest.mark.xfail(reason="the core ignores retro_reset")
 def test_reset() -> None:
     with RuffleSession("avm1/looping") as session:
         session.run()
@@ -81,6 +80,25 @@ def test_reset() -> None:
         session.run()
 
         assert session.traces == ["1", "1"]
+
+
+def test_reset_after_a_panic() -> None:
+    # Ruffle's own runner expects this movie to panic too.
+    with RuffleSession("from_gnash/misc-ming.all/get_frame_number_test") as session:
+        for _ in range(6):
+            session.run()
+        start = session.traces[0]
+
+        assert session.log is not None
+        if not any("panicked" in record.getMessage() for record in session.log.records):
+            pytest.skip("this movie only makes debug builds panic")
+
+        session.reset()
+        for _ in range(6):
+            session.run()  # Leaves the block if the core has already shut down.
+
+    # The first player had some traces left, which it finished on its way out.
+    assert session.traces.count(start) == 2
 
 
 def test_loads_again() -> None:

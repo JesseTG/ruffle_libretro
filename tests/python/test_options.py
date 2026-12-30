@@ -1,12 +1,23 @@
 """The core's options."""
 
 import time
+from typing import override
 
 import numpy as np
 import pytest
+from libretro.api.av import retro_system_av_info
 from libretro.api.options import retro_core_option_v2_definition
+from libretro.ctypes import TypedPointer
 
 from ruffle import RuffleSession, blank_movie
+
+
+class StubbornSession(RuffleSession):
+    """The core in a frontend that sticks to the sample rate it started with."""
+
+    @override
+    def _set_system_av_info(self, info: TypedPointer[retro_system_av_info]) -> bool:
+        return False
 
 
 def definitions() -> dict[bytes, retro_core_option_v2_definition]:
@@ -52,6 +63,23 @@ def test_audio_sample_rate(value: str, frames: int) -> None:
         assert len(session.audio.buffer) == frames * 2  # Two channels
 
 
+@pytest.mark.parametrize(
+    ("frontend", "sample_rate"), [(RuffleSession, 48000), (StubbornSession, 44100)]
+)
+def test_audio_sample_rate_after_reset(frontend: type[RuffleSession], sample_rate: int) -> None:
+    with frontend("avm1/looping") as session:
+        session.run()
+        session.options.variables["ruffle_audio_sample_rate"] = "48000"
+        session.reset()
+        session.run()  # The core only asks for the new sample rate.
+        before = len(session.audio.buffer)
+        session.run()
+
+        assert session.traces == ["1", "1"]
+        assert session.core.get_system_av_info().timing.sample_rate == sample_rate
+        assert len(session.audio.buffer) - before == sample_rate // 24 * 2  # Two channels
+
+
 @pytest.mark.parametrize(("value", "traces"), [("true", ["1", "2"]), ("false", [])])
 def test_autoplay(value: str, traces: list[str]) -> None:
     with RuffleSession("avm1/looping", options={"ruffle_autoplay": value}) as session:
@@ -59,6 +87,18 @@ def test_autoplay(value: str, traces: list[str]) -> None:
         session.run()
 
         assert session.traces == traces
+
+
+def test_autoplay_after_reset() -> None:
+    with RuffleSession("avm1/looping", options={"ruffle_autoplay": "false"}) as session:
+        session.run()
+        session.options.variables["ruffle_autoplay"] = "true"
+        session.run()
+        assert session.traces == []
+
+        session.reset()
+        session.run()
+        assert session.traces == ["1"]
 
 
 @pytest.mark.parametrize("value", ["streaming", "blocking", "delayed"])

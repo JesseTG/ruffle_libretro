@@ -1,16 +1,18 @@
 use std::any::Any;
 use std::error::Error;
+use std::mem;
 use std::panic;
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::rc::Rc;
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use euclid::Vector2D;
 use libretro::HwContextType::Vulkan;
 use libretro::{
     Core, CoreEventConfig, Environment, ExtendedMessage, FrameTime, GameGeometry, GameInfo, HwContextType,
-    KeyboardEvent, LogLevel, MessageTarget, PixelFormat, Runtime, SystemAvInfo, SystemInfo, SystemTiming,
-    VfsInterfaceVersion,
+    KeyboardEvent, LogLevel, MessageTarget, PixelFormat, Runtime, SystemAvInfo, SystemAvInfoResponse, SystemInfo,
+    SystemTiming, VfsInterfaceVersion,
 };
 use log::{debug, error, info, warn};
 
@@ -30,7 +32,7 @@ use thiserror::Error as ThisError;
 use crate::backend::audio::{to_i16, RetroAudioBackend};
 use crate::backend::log::RetroLogBackend;
 use crate::backend::render::vulkan::render_interface::get_hw_render_interface_vulkan;
-use crate::backend::render::vulkan::VulkanWgpuRenderBackend;
+use crate::backend::render::vulkan::{VulkanContext, VulkanWgpuRenderBackend};
 use crate::backend::render::HardwareRenderError::UnsupportedHardwareContext;
 use crate::backend::render::enable_hw_render;
 use crate::backend::storage::{RetroVfsStorageBackend, StorageError};
@@ -137,6 +139,7 @@ impl Core for Ruffle {
         // libretro-core drops the core next.
         // What's left of the player has to go before the profiler does.
         self.player = Uninitialized;
+        self.render_context = None;
 
         #[cfg(feature = "profiler")]
         {
@@ -150,6 +153,10 @@ impl Core for Ruffle {
 
     fn reset(&mut self) {
         debug!("Core::on_reset()");
+
+        // Only `run` can read the core options, so it does the rest.
+        self.reset_requested = true;
+        self.queued_events.clear();
     }
 
     fn run(&mut self, runtime: &mut Runtime<'_>) {
@@ -174,6 +181,13 @@ impl Core for Ruffle {
             Self::notify_context_lost(&mut env);
             env.shutdown();
             return;
+        }
+
+        if mem::take(&mut self.reset_requested) {
+            self.restart(runtime);
+        } else {
+            // For a restart that had to wait for the frontend.
+            self.finalize_player();
         }
 
         #[cfg(feature = "profiler")]
@@ -239,6 +253,16 @@ impl Core for Ruffle {
         profiling::scope!("retro_unload_game");
         debug!("Ruffle::on_unload_game()");
         self.player = Uninitialized;
+        self.render_context = None;
+        self.movie = None;
+        self.reset_requested = false;
+    }
+
+    fn system_av_info_response(&mut self, response: SystemAvInfoResponse, _runtime: &mut Runtime<'_>) {
+        if !response.accepted {
+            warn!("RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO failed, so the sample rate stays the same");
+            self.av_info = self.old_av_info;
+        }
     }
 
     fn hw_context_reset(&mut self, runtime: &mut Runtime<'_>) {
@@ -249,19 +273,19 @@ impl Core for Ruffle {
             Active(_) => {
                 // Game is already running
                 self.player = Exiting;
+                self.render_context = None;
                 runtime.environment().shutdown();
             }
-            Pending(builder) => {
+            Pending(_) => {
                 // Game is waiting for hardware context to be ready
-                self.player = match self.finalize_player(builder.take(), runtime) {
-                    // We take ownership of the builder, then throw it out after the player is built
-                    Ok(player) => {
-                        info!("Initialized render backend and finalized player");
-                        Active(player)
+                match self.create_render_context(runtime) {
+                    Ok(context) => {
+                        self.render_context = Some(context);
+                        self.finalize_player();
                     }
                     Err(error) => {
-                        error!("Failed to initialize render backend: {error}");
-                        Uninitialized
+                        error!("Failed to initialize hardware context: {error}");
+                        self.player = Uninitialized;
                     }
                 };
             }
@@ -280,11 +304,16 @@ impl Core for Ruffle {
         debug!("Core::on_hw_context_destroyed()");
         #[cfg(feature = "profiler")]
         profiling::scope!("retro_hw_render_callback::context_destroy");
+
+        // An active player still has it, so it goes when that does.
+        self.render_context = None;
+
         match &self.player {
             Active(_) => {
                 self.player = Exiting;
                 runtime.environment().shutdown();
             }
+            Pending(_) => {} // `hw_context_reset` gives it another one.
             _ => {
                 warn!("Destroying hardware context without an active player");
             }
@@ -332,11 +361,7 @@ impl Ruffle {
             .ok()
             .ok_or(CoreError::FailedToLoadSwf)?;
 
-        let dimensions = ViewportDimensions {
-            width: movie.width().to_pixels().round() as u32,
-            height: movie.height().to_pixels().round() as u32,
-            scale_factor: 1.0f64, // TODO: figure this out
-        };
+        let dimensions = viewport_dimensions(&movie);
 
         self.av_info = Some(SystemAvInfo {
             geometry: GameGeometry {
@@ -355,11 +380,24 @@ impl Ruffle {
         self.float_audio = env.negotiate_float_audio();
         debug!("Sending samples as {}", if self.float_audio { "f32" } else { "i16" });
 
+        // Renderer not initialized here, because we can't do so
+        // until the frontend calls on_hw_context_reset
+
+        self.player = Pending(self.player_builder(movie.clone(), env)?.into());
+        self.movie = Some(movie);
+
+        Ok(())
+    }
+
+    /// Sets up a player with the current core options.
+    /// `finalize_player` adds what depends on the frontend's audio and video.
+    fn player_builder(&self, movie: SwfMovieData, env: &mut Environment<'_>) -> anyhow::Result<PlayerBuilder> {
+        let dimensions = viewport_dimensions(&movie);
+
         let builder = PlayerBuilder::new()
             .with_movie(movie)
             .with_ui(RetroUiBackend::new(self.ui_messages.clone()))
             .with_log(RetroLogBackend::new())
-            .with_audio(RetroAudioBackend::new(2, self.config.sample_rate))
             .with_video(SoftwareVideoBackend::new())
             .with_autoplay(self.config.autoplay)
             .with_letterbox(self.config.letterbox)
@@ -387,12 +425,7 @@ impl Ruffle {
             },
         };
 
-        // Renderer not initialized here, because we can't do so
-        // until the frontend calls on_hw_context_reset
-
-        self.player = Pending(builder.into());
-
-        Ok(())
+        Ok(builder)
     }
 
     /// Reads the core options, which the frontend has in full once it loads a game.
@@ -449,9 +482,9 @@ impl Ruffle {
             _ => defaults::LOAD_BEHAVIOR,
         };
 
-        if let Active(player) = &self.player {
-            let mut player = player.lock().unwrap();
-
+        if let Active(player) = &self.player
+            && let Ok(mut player) = player.lock()
+        {
             player.set_letterbox(self.config.letterbox); // TODO: What if old letterbox == new letterbox?
             player.set_max_execution_duration(self.config.max_execution_duration);
         }
@@ -487,13 +520,49 @@ impl Ruffle {
         }
     }
 
-    fn finalize_player(
-        &self,
-        mut builder: PlayerBuilder,
-        runtime: &mut Runtime<'_>,
-    ) -> Result<Arc<Mutex<Player>>, Box<dyn Error>> {
+    /// Starts the movie over in a new player, with the core options as they are now.
+    fn restart(&mut self, runtime: &mut Runtime<'_>) {
         #[cfg(feature = "profiler")]
-        profiling::scope!("Ruffle::finalize_player");
+        profiling::scope!("Ruffle::restart");
+        let (Some(movie), Some(av_info)) = (self.movie.clone(), self.av_info) else {
+            return;
+        };
+
+        self.update_options(&mut runtime.environment());
+
+        self.player = match self.player_builder(movie, &mut runtime.environment()) {
+            // The old player saves its data as it's dropped here, before the new one can load it.
+            Ok(builder) => Pending(builder.into()),
+            Err(error) => {
+                error!("Failed to reset: {error:?}");
+                return;
+            }
+        };
+
+        let new_av_info = SystemAvInfo {
+            timing: SystemTiming {
+                sample_rate: self.config.sample_rate as f64,
+                ..av_info.timing
+            },
+            ..av_info
+        };
+
+        if new_av_info == av_info {
+            self.finalize_player();
+            return;
+        }
+
+        // The frontend may replace the hardware context while it's at it,
+        // so the new player can't have it before the next frame.
+        self.av_info = Some(new_av_info);
+        self.old_av_info = Some(av_info);
+        runtime.request_system_av_info(new_av_info);
+        runtime.video_refresh_dupe(av_info.geometry.max_width, av_info.geometry.max_height);
+    }
+
+    fn create_render_context(&self, runtime: &mut Runtime<'_>) -> Result<Rc<VulkanContext>, Box<dyn Error>> {
+        #[cfg(feature = "profiler")]
+        profiling::scope!("Ruffle::create_render_context");
         let av_info = &self
             .av_info
             .expect("av_info should've been initialized in on_load_game");
@@ -502,7 +571,7 @@ impl Ruffle {
             .hw_context_type()
             .ok_or("The frontend reset a hardware context that the core never asked for")?;
 
-        builder = match context_type {
+        match context_type {
             HwContextType::OpenGl
             | HwContextType::OpenGlEs2
             | HwContextType::OpenGlEs3
@@ -510,12 +579,37 @@ impl Ruffle {
             | HwContextType::OpenGlEsVersion => todo!("OpenGL rendering"),
             HwContextType::Vulkan => {
                 let render_interface = get_hw_render_interface_vulkan(&mut runtime.environment())?;
-                builder.with_renderer(VulkanWgpuRenderBackend::new(&av_info.geometry, &render_interface)?)
+                Ok(Rc::new(VulkanContext::new(&av_info.geometry, &render_interface)?))
             }
             other => Err(UnsupportedHardwareContext(other))?,
-        };
+        }
+    }
 
-        Ok(builder.build())
+    /// Builds the pending player, if there's one and it can have a hardware context.
+    fn finalize_player(&mut self) {
+        let (Pending(builder), Some(context), Some(av_info)) = (&self.player, &self.render_context, &self.av_info)
+        else {
+            return;
+        };
+        #[cfg(feature = "profiler")]
+        profiling::scope!("Ruffle::finalize_player");
+
+        // We take ownership of the builder, then throw it out after the player is built
+        let builder = builder.take();
+        let renderer = VulkanWgpuRenderBackend::new(context.clone());
+        // Not the core option, because the frontend may have turned that down.
+        let audio = RetroAudioBackend::new(2, av_info.timing.sample_rate as u32);
+
+        self.player = Uninitialized; // It stays that way if building the player panics.
+        match renderer {
+            Ok(renderer) => {
+                self.player = Active(builder.with_audio(audio).with_renderer(renderer).build());
+                info!("Initialized render backend and finalized player");
+            }
+            Err(error) => {
+                error!("Failed to initialize render backend: {error}");
+            }
+        }
     }
 
     fn handle_input(&mut self, player: &mut Player, geometry: &GameGeometry, runtime: &Runtime<'_>) {
@@ -660,6 +754,14 @@ impl Ruffle {
             error!("{CONTEXT_LOST_MESSAGE}");
             error!("Additionally, RETRO_ENVIRONMENT_SET_MESSAGE_EXT failed");
         }
+    }
+}
+
+fn viewport_dimensions(movie: &SwfMovieData) -> ViewportDimensions {
+    ViewportDimensions {
+        width: movie.width().to_pixels().round() as u32,
+        height: movie.height().to_pixels().round() as u32,
+        scale_factor: 1.0f64, // TODO: figure this out
     }
 }
 
