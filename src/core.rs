@@ -15,7 +15,6 @@ pub struct Ruffle {
     av_info: Option<SystemAvInfo>,
     vfs: Option<VfsInterface>,
     config: Config,
-    frontend_preferred_hw_render: HwContextType,
     /// Whether the frontend takes samples as `f32`, which it decides once per game.
     float_audio: bool,
     queued_events: VecDeque<PlayerEvent>,
@@ -38,7 +37,6 @@ impl Ruffle {
             av_info: None,
             vfs: None,
             config: Config::new(),
-            frontend_preferred_hw_render: HwContextType::None,
             float_audio: false,
             queued_events: VecDeque::with_capacity(16),
             mouse_state: MouseState::default(),

@@ -82,17 +82,3 @@ pub fn enable_hw_render(env: &mut Environment<'_>, preferred_renderer: HwContext
 
     Ok(())
 }
-
-pub fn enable_hw_render_negotiation_interface(
-    env: &mut Environment<'_>,
-    preferred_renderer: HwContextType,
-) -> anyhow::Result<()> {
-    if preferred_renderer == HwContextType::Vulkan {
-        vulkan::negotiation::enable(env)?;
-    }
-
-    // Enable the Vulkan context negotiation interface if using Vulkan,
-    // otherwise do nothing.
-
-    Ok(())
-}

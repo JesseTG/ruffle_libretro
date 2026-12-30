@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use euclid::Vector2D;
+use libretro::HwContextType::Vulkan;
 use libretro::{
     Core, CoreEventConfig, Environment, ExtendedMessage, FrameTime, GameGeometry, GameInfo, HwContextType,
     KeyboardEvent, LogLevel, MessageTarget, PixelFormat, Runtime, SystemAvInfo, SystemInfo, SystemTiming,
@@ -31,7 +32,7 @@ use crate::backend::log::RetroLogBackend;
 use crate::backend::render::vulkan::render_interface::get_hw_render_interface_vulkan;
 use crate::backend::render::vulkan::VulkanWgpuRenderBackend;
 use crate::backend::render::HardwareRenderError::UnsupportedHardwareContext;
-use crate::backend::render::{enable_hw_render, enable_hw_render_negotiation_interface};
+use crate::backend::render::enable_hw_render;
 use crate::backend::storage::{RetroVfsStorageBackend, StorageError};
 use crate::backend::ui::{RetroUiBackend, UiMessage};
 use crate::core::config::defaults;
@@ -128,14 +129,6 @@ impl Core for Ruffle {
             error!("{info}");
             existing_panic_handler(info);
         }));
-
-        self.frontend_preferred_hw_render = match env.preferred_hw_render() {
-            Some(preferred) => preferred.context_type,
-            None => {
-                warn!("RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER named no hardware context type");
-                HwContextType::None
-            }
-        };
     }
 
     fn deinit(&mut self) {
@@ -319,8 +312,10 @@ impl Ruffle {
             "RETRO_ENVIRONMENT_SET_FRAME_TIME_CALLBACK",
         )?;
 
-        enable_hw_render(env, self.frontend_preferred_hw_render)?;
-        enable_hw_render_negotiation_interface(env, self.frontend_preferred_hw_render)?;
+        // TODO: Support wgpu's other backends
+        enable_hw_render(env, Vulkan)?;
+
+        crate::backend::render::vulkan::negotiation::enable(env)?;
 
         require(
             env.set_input_descriptors(&input::input_descriptors()),
@@ -382,7 +377,14 @@ impl Ruffle {
 
                 builder.with_storage(Box::new(RetroVfsStorageBackend::new(Path::new(&base_path), vfs)?))
             }
-            None => builder.with_storage(Box::new(MemoryStorageBackend::new())),
+            None => {
+                let message = ExtendedMessage::new("Couldn't get save directory, data won't be saved.")
+                    .with_duration_millis(5000u32)
+                    .with_level(LogLevel::Warn);
+
+                env.set_message_ext(message);
+                builder.with_storage(Box::new(MemoryStorageBackend::new()))
+            },
         };
 
         // Renderer not initialized here, because we can't do so
