@@ -51,11 +51,21 @@ pub fn core_options() -> CoreOptions {
                 CoreOptionValue::new("120"),
                 labeled("18446744073709551616", "No Limit"),
             ]),
-        CoreOptionDefinition::new("ruffle_msaa", "Video > MSAA", "0")
-            .with_categorized_description("MSAA")
-            .with_info("TODO")
+        // The values are the names that `StageQuality` parses and prints.
+        CoreOptionDefinition::new("ruffle_quality", "Video > Quality", "high")
+            .with_categorized_description("Quality")
+            .with_info("Sets how smooth edges and scaled bitmaps look. Higher values need a faster GPU. The movie can change this.")
             .with_category("video_settings")
-            .with_values([labeled("0", "Off"), labeled("2", "2x"), labeled("4", "4x")]),
+            .with_values([
+                labeled("low", "Low"),
+                labeled("medium", "Medium"),
+                labeled("high", "High"),
+                labeled("best", "Best"),
+                labeled("8x8", "8x8"),
+                labeled("8x8linear", "8x8 Linear"),
+                labeled("16x16", "16x16"),
+                labeled("16x16linear", "16x16 Linear"),
+            ]),
         CoreOptionDefinition::new("ruffle_file_access_policy", "Content > file:// Protocol Policy", "never")
             .with_categorized_description("file:// Protocol Policy")
             .with_info(

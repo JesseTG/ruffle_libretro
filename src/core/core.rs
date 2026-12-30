@@ -403,6 +403,7 @@ impl Ruffle {
             .with_autoplay(self.config.autoplay)
             .with_letterbox(self.config.letterbox)
             .with_max_execution_duration(self.config.max_execution_duration)
+            .with_quality(self.config.quality)
             .with_viewport_dimensions(dimensions.width, dimensions.height, dimensions.scale_factor)
             .with_fullscreen(true)
             .with_load_behavior(self.config.load_behavior)
@@ -452,10 +453,11 @@ impl Ruffle {
             .map(Duration::from_secs)
             .unwrap_or(defaults::MAX_EXECUTION_DURATION);
 
-        self.config.msaa = env
-            .get_variable("ruffle_msaa")
-            .and_then(|s| s.parse::<u8>().ok())
-            .unwrap_or(defaults::MSAA);
+        let old_quality = self.config.quality;
+        self.config.quality = env
+            .get_variable("ruffle_quality")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(defaults::QUALITY);
 
         self.config.file_access_policy = match env.get_variable("ruffle_file_access_policy").as_deref() {
             Some("never") => FileAccessPolicy::Never,
@@ -488,6 +490,11 @@ impl Ruffle {
         {
             player.set_letterbox(self.config.letterbox); // TODO: What if old letterbox == new letterbox?
             player.set_max_execution_duration(self.config.max_execution_duration);
+
+            // The movie can change this too, so only a new value of the option overrides it.
+            if self.config.quality != old_quality {
+                player.set_quality(self.config.quality);
+            }
         }
     }
 

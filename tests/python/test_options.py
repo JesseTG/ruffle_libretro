@@ -9,6 +9,7 @@ from libretro.api.av import retro_system_av_info
 from libretro.api.options import retro_core_option_v2_definition
 from libretro.ctypes import TypedPointer
 
+from avm1 import assign, constant, function, get, script, trace
 from ruffle import RuffleSession, blank_movie
 
 
@@ -37,7 +38,7 @@ def test_definitions() -> None:
         b"ruffle_letterbox": (b"video_settings", b"fullscreen"),
         b"ruffle_load_behavior": (b"content_settings", b"streaming"),
         b"ruffle_max_execution_duration": (b"content_settings", b"15"),
-        b"ruffle_msaa": (b"video_settings", b"0"),
+        b"ruffle_quality": (b"video_settings", b"high"),
         b"ruffle_spoofed_url": (b"content_settings", b"none"),
         b"ruffle_web_browser_access": (b"content_settings", b"off"),
     }
@@ -142,6 +143,27 @@ def test_no_max_execution_duration() -> None:
 
     assert no_limit is not None
     assert int(no_limit) < 2**64  # The core parses it as a u64.
+
+
+def test_quality_after_the_movie_sets_it() -> None:
+    movie = blank_movie(
+        tags=script(
+            assign("_root._quality", constant("LOW")),
+            assign("_root.onEnterFrame", function(trace(get("_root._quality")))),
+        )
+    )
+    with RuffleSession(movie) as session:
+        session.run()
+        session.run()
+        assert session.traces[-1] == "LOW"
+
+        session.options.variables["ruffle_letterbox"] = "on"
+        session.run()
+        assert session.traces[-1] == "LOW"
+
+        session.options.variables["ruffle_quality"] = "medium"
+        session.run()
+        assert session.traces[-1] == "MEDIUM"
 
 
 @pytest.mark.xfail(reason="the core never reads ruffle_spoofed_url")

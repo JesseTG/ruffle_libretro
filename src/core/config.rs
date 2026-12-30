@@ -1,6 +1,7 @@
 use crate::options::{FileAccessPolicy, WebBrowserAccess};
 use ruffle_core::LoadBehavior;
 use ruffle_core::config::Letterbox;
+use ruffle_render::quality::StageQuality;
 use std::time::Duration;
 
 pub struct Config {
@@ -12,7 +13,7 @@ pub struct Config {
     pub(crate) web_browser_access: WebBrowserAccess,
     pub(crate) spoofed_url: Option<String>,
     pub(crate) sample_rate: u32,
-    pub(crate) msaa: u8,
+    pub(crate) quality: StageQuality,
 }
 
 impl Config {
@@ -26,7 +27,7 @@ impl Config {
             web_browser_access: defaults::WEB_BROWSER_ACCESS,
             spoofed_url: None,
             sample_rate: defaults::SAMPLE_RATE,
-            msaa: defaults::MSAA,
+            quality: defaults::QUALITY,
         }
     }
 }
@@ -35,12 +36,13 @@ pub mod defaults {
     use crate::options::{FileAccessPolicy, WebBrowserAccess};
     use ruffle_core::LoadBehavior;
     use ruffle_core::config::Letterbox;
+    use ruffle_render::quality::StageQuality;
     use std::time::Duration;
 
     pub const AUTOPLAY: bool = true;
     pub const LETTERBOX: Letterbox = Letterbox::Fullscreen;
     pub const MAX_EXECUTION_DURATION: Duration = Duration::from_secs(15);
-    pub const MSAA: u8 = 0;
+    pub const QUALITY: StageQuality = StageQuality::High;
     pub const LOAD_BEHAVIOR: LoadBehavior = LoadBehavior::Streaming;
     pub const FILE_ACCESS_POLICY: FileAccessPolicy = FileAccessPolicy::Never;
     pub const WEB_BROWSER_ACCESS: WebBrowserAccess = WebBrowserAccess::Ignore;

@@ -1,39 +1,17 @@
 """The mouse cursor, which the core draws over the movie."""
 
-import struct
 from itertools import combinations
 
 import numpy as np
 from libretro.api.input import Key, KeyModifier, MouseState
 
+from avm1 import assign, call, function, script
 from ruffle import RuffleSession, blank_movie, tag
 
 GRAY = tag(9, bytes([128, 128, 128]))
 """A background that neither the black nor the white of a cursor blends into."""
 
-
-def _push(value: bytes) -> bytes:
-    return struct.pack("<BH", 0x96, len(value)) + value
-
-
-_HIDE = (
-    _push(b"\x07" + struct.pack("<i", 0))  # No arguments
-    + _push(b"\0Mouse\0")
-    + b"\x1c"  # GetVariable
-    + _push(b"\0hide\0")
-    + b"\x52\x17"  # CallMethod, Pop
-)
-
-HIDE_ON_CLICK = tag(
-    12,
-    _push(b"\0_root\0")
-    + b"\x1c"  # GetVariable
-    + _push(b"\0onMouseDown\0")
-    + struct.pack("<BHxHH", 0x9B, 5, 0, len(_HIDE))  # DefineFunction, with no name or parameters
-    + _HIDE
-    + b"\x4f\0",  # SetMember, End
-)
-"""Sets ``_root.onMouseDown`` to a function that calls ``Mouse.hide()``."""
+HIDE_ON_CLICK = script(assign("_root.onMouseDown", function(call("Mouse.hide"))))
 
 
 def test_stays_hidden_until_the_mouse_moves() -> None:

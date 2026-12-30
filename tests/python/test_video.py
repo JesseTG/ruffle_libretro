@@ -14,9 +14,21 @@ from libretro.api.video.vulkan import retro_hw_render_interface_vulkan
 from libretro.drivers.video import ArrayVideoDriver
 from PIL import Image
 
-from ruffle import RuffleSession, ruffle_test
+from avm1 import call, constant, get, script, trace
+from ruffle import RuffleSession, blank_movie, ruffle_test
 
 GRADIENTS = "visual/gradient_issue_9892"
+
+TRIANGLE = blank_movie(
+    tags=script(
+        call("_root.beginFill", constant(0)),
+        call("_root.lineTo", constant(100), constant(50)),
+        call("_root.lineTo", constant(0), constant(100)),
+        call("_root.endFill"),
+        trace(get("_root._quality")),
+    )
+)
+"""Draws a black triangle, and traces its quality."""
 
 
 def test_uses_vulkan() -> None:
@@ -50,12 +62,28 @@ def test_matches_flash_player(tmp_path: Path) -> None:
     assert outliers <= comparison["max_outliers"]
 
 
-@pytest.mark.parametrize("value", ["0", "2", "4"])
-def test_msaa(value: str) -> None:
-    with RuffleSession(GRADIENTS, options={"ruffle_msaa": value}) as session:
+@pytest.mark.parametrize(
+    "value", ["low", "medium", "high", "best", "8x8", "8x8linear", "16x16", "16x16linear"]
+)
+def test_quality(value: str) -> None:
+    with RuffleSession(TRIANGLE, options={"ruffle_quality": value}) as session:
         session.run()
 
+        # Flash Player doesn't tell movies whether a quality is linear.
+        assert session.traces == [value.removesuffix("linear").upper()]
         assert session.screenshot().std() > 0
+
+
+def test_quality_smooths_edges() -> None:
+    with RuffleSession(TRIANGLE, options={"ruffle_quality": "low"}) as session:
+        session.run()
+        low = session.screenshot()
+        session.options.variables["ruffle_quality"] = "high"
+        session.run()
+        high = session.screenshot()
+
+    assert len(np.unique(low)) == 2  # Black and white
+    assert len(np.unique(high)) > 2
 
 
 def test_passes_validation(
