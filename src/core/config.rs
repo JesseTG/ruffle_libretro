@@ -14,6 +14,7 @@ pub struct Config {
     pub(crate) spoofed_url: Option<String>,
     pub(crate) sample_rate: u32,
     pub(crate) quality: StageQuality,
+    pub(crate) context_menu: bool,
 }
 
 impl Config {
@@ -28,6 +29,7 @@ impl Config {
             spoofed_url: None,
             sample_rate: defaults::SAMPLE_RATE,
             quality: defaults::QUALITY,
+            context_menu: defaults::CONTEXT_MENU,
         }
     }
 }
@@ -43,6 +45,7 @@ pub mod defaults {
     pub const LETTERBOX: Letterbox = Letterbox::Fullscreen;
     pub const MAX_EXECUTION_DURATION: Duration = Duration::from_secs(15);
     pub const QUALITY: StageQuality = StageQuality::High;
+    pub const CONTEXT_MENU: bool = true;
     pub const LOAD_BEHAVIOR: LoadBehavior = LoadBehavior::Streaming;
     pub const FILE_ACCESS_POLICY: FileAccessPolicy = FileAccessPolicy::Never;
     pub const WEB_BROWSER_ACCESS: WebBrowserAccess = WebBrowserAccess::Ignore;

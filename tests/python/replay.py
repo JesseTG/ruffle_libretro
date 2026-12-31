@@ -82,7 +82,8 @@ def replay(name: str) -> None:
     ticks: int = tomllib.loads((folder / "test.toml").read_text("utf-8"))["num_ticks"]
     events = iter(json.loads((folder / "input.json").read_text("utf-8")))
 
-    with RuffleSession(name) as session:
+    # Ruffle's test runner has no context menu.
+    with RuffleSession(name, options={"ruffle_context_menu": "disabled"}) as session:
         user = _User(session)
         for _ in range(ticks):
             session.run()

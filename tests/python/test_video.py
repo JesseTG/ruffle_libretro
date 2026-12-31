@@ -103,7 +103,7 @@ def test_passes_validation(
     with RuffleSession(GRADIENTS) as session:
         session.run()
         for _ in range(3):
-            session.mouse = MouseState(x=1, y=1)  # The cursor shows up once the mouse moves.
+            session.mouse = MouseState(x=1, y=1, right=True)  # Brings up the cursor and the menu.
             session.run()
         session.reset()
         session.run()

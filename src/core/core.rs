@@ -23,6 +23,7 @@ use profiling;
 use profiling::tracy_client;
 use ruffle_core::backend::storage::MemoryStorageBackend;
 use ruffle_core::config::Letterbox;
+use ruffle_core::events::{LogicalKey, MouseButton, NamedKey};
 use ruffle_core::tag_utils::SwfMovieData;
 use ruffle_core::{FloatDuration, LoadBehavior, Player, PlayerBuilder, PlayerEvent};
 use ruffle_render::backend::ViewportDimensions;
@@ -36,7 +37,7 @@ use crate::backend::render::enable_hw_render;
 use crate::backend::render::vulkan::render_interface::get_hw_render_interface_vulkan;
 use crate::backend::render::vulkan::{VulkanContext, VulkanWgpuRenderBackend};
 use crate::backend::storage::{RetroVfsStorageBackend, StorageError};
-use crate::backend::ui::{RetroUiBackend, UiMessage};
+use crate::backend::ui::{Closed, RetroUiBackend, UiMessage};
 use crate::core::config::defaults;
 use crate::core::state::PlayerState::*;
 use crate::core::{Ruffle, input};
@@ -223,6 +224,7 @@ impl Core for Ruffle {
             // The frontend's time can be negative, but egui's can't.
             let frame_time = Duration::from_micros(delta.try_into().unwrap_or(0));
             Self::render_graphics(&mut player, frame_time, &geometry, runtime);
+            self.finish_menu(&mut player, &mut runtime.environment());
 
             self.send_audio(&mut player, runtime);
 
@@ -461,6 +463,12 @@ impl Ruffle {
             .and_then(|s| s.parse().ok())
             .unwrap_or(defaults::QUALITY);
 
+        self.config.context_menu = match env.get_variable("ruffle_context_menu").as_deref() {
+            Some("enabled") => true,
+            Some("disabled") => false,
+            _ => defaults::CONTEXT_MENU,
+        };
+
         self.config.file_access_policy = match env.get_variable("ruffle_file_access_policy").as_deref() {
             Some("never") => FileAccessPolicy::Never,
             Some("notify") => FileAccessPolicy::Notify,
@@ -634,10 +642,7 @@ impl Ruffle {
         // The player gets them in this frame, before what the mouse did.
         runtime.dispatch_keyboard_events(self);
 
-        // The cursor shows up with the mouse's first move or click.
-        if new_mouse_state.delta != Vector2D::zero() || new_mouse_state.button != self.mouse_state.button {
-            ui_backend(player).move_pointer(new_mouse_state.position);
-        }
+        ui_backend(player).handle_mouse(&self.mouse_state, &new_mouse_state);
 
         if self.mouse_state.delta != Vector2D::zero() {
             self.queued_events.push_back(PlayerEvent::MouseMove {
@@ -675,11 +680,91 @@ impl Ruffle {
             _ => {}
         };
 
-        for e in self.queued_events.drain(..) {
-            player.handle_event(e);
+        self.mouse_state = new_mouse_state;
+
+        while let Some(event) = self.queued_events.pop_front() {
+            self.handle_event(player, event);
+        }
+    }
+
+    /// Gives an event to the movie, or to the context menu if there's one open.
+    fn handle_event(&self, player: &mut Player, event: PlayerEvent) {
+        if let Some(menu) = ui_backend(player).menu() {
+            match event {
+                // The movie may have seen the key go down before the menu opened.
+                PlayerEvent::KeyUp { .. } => {}
+                PlayerEvent::KeyDown { key } if key.logical_key == LogicalKey::Named(NamedKey::Escape) => {
+                    self.close_menu(player);
+                    return;
+                }
+                // Moves the menu here, or gives the movie a click that it does handle.
+                PlayerEvent::MouseDown {
+                    x,
+                    y,
+                    button: MouseButton::Right,
+                    ..
+                } if !menu.contains(x, y) => self.close_menu(player),
+                PlayerEvent::MouseUp {
+                    button: MouseButton::Right,
+                    ..
+                } => {
+                    menu.release.get_or_insert(event);
+                    return;
+                }
+                // egui hears of the mouse's other events by itself.
+                _ => return,
+            }
         }
 
-        self.mouse_state = new_mouse_state;
+        let opens_menu = self.config.context_menu
+            && matches!(
+                event,
+                PlayerEvent::MouseDown {
+                    button: MouseButton::Right,
+                    ..
+                }
+            );
+        let handled = player.handle_event(event);
+
+        if opens_menu && !handled {
+            let items = player.prepare_context_menu();
+            ui_backend(player).open_menu(items, self.mouse_state.position);
+        }
+    }
+
+    /// Closes the context menu, and tells the movie what it missed of the mouse.
+    fn close_menu(&self, player: &mut Player) {
+        let Some(menu) = ui_backend(player).close_menu() else {
+            return;
+        };
+
+        if let Some(release) = menu.release {
+            player.handle_event(release);
+        }
+        player.handle_event(PlayerEvent::MouseMove {
+            x: self.mouse_state.position.x as f64,
+            y: self.mouse_state.position.y as f64,
+        });
+    }
+
+    /// If the user closed the context menu in this frame, does what they picked from it.
+    fn finish_menu(&self, player: &mut Player, env: &mut Environment<'_>) {
+        let Some(closed) = ui_backend(player).menu().and_then(|menu| menu.closed) else {
+            return;
+        };
+        self.close_menu(player);
+
+        let Closed::Picked(index) = closed else {
+            return;
+        };
+        let old_quality = player.quality();
+        player.run_context_menu_callback(index);
+
+        // The only one of the menu's settings that's also a core option.
+        let quality = player.quality();
+        if quality != old_quality && !env.set_variable("ruffle_quality", Some(&quality.to_string())) {
+            warn!("RETRO_ENVIRONMENT_SET_VARIABLE failed");
+        }
     }
 
     fn render_graphics(player: &mut Player, frame_time: Duration, geometry: &GameGeometry, runtime: &Runtime<'_>) {

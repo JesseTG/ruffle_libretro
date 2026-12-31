@@ -54,7 +54,7 @@ pub fn core_options() -> CoreOptions {
         // The values are the names that `StageQuality` parses and prints.
         CoreOptionDefinition::new("ruffle_quality", "Video > Quality", "high")
             .with_categorized_description("Quality")
-            .with_info("Sets how smooth edges and scaled bitmaps look. Higher values need a faster GPU. The movie can change this.")
+            .with_info("Sets how smooth edges and scaled bitmaps look. Higher values need a faster GPU. The movie and its context menu can change this.")
             .with_category("video_settings")
             .with_values([
                 labeled("low", "Low"),
@@ -66,6 +66,11 @@ pub fn core_options() -> CoreOptions {
                 labeled("16x16", "16x16"),
                 labeled("16x16linear", "16x16 Linear"),
             ]),
+        CoreOptionDefinition::new("ruffle_context_menu", "Content > Context Menu", "enabled")
+            .with_categorized_description("Context Menu")
+            .with_info("A right click opens a menu, unless the movie handles the click itself.")
+            .with_category("content_settings")
+            .with_values([CoreOptionValue::new("enabled"), CoreOptionValue::new("disabled")]),
         CoreOptionDefinition::new("ruffle_file_access_policy", "Content > file:// Protocol Policy", "never")
             .with_categorized_description("file:// Protocol Policy")
             .with_info(

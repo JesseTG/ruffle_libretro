@@ -11,6 +11,9 @@ use egui_elements::theme::{ThemeColors, ThemeSpacing, ThemeVisuals, Typography};
 use egui_elements::visuals::{ButtonVisuals, ComboBoxVisuals, FrameVisuals, TextEditVisuals};
 use egui_elements::{Fill, GradientDir, Theme, ThemeKind, ThemeVariant};
 
+/// Text on [`HIGHLIGHT`]. egui-elements has no slot for it.
+pub const HIGHLIGHT_TEXT: Color32 = Color32::WHITE;
+
 const ACTIVE_CAPTION: Color32 = Color32::from_rgb(0, 84, 227);
 const BUTTON_FACE: Color32 = Color32::from_rgb(236, 233, 216);
 const BUTTON_LIGHT: Color32 = Color32::from_rgb(241, 239, 226);

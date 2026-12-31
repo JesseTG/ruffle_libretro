@@ -29,6 +29,10 @@ def tag(code: int, body: bytes) -> bytes:
     return struct.pack("<HI", code << 6 | 0x3F, len(body)) + body
 
 
+GRAY = tag(9, bytes([128, 128, 128]))
+"""Sets a background that neither black nor white blends into."""
+
+
 def blank_movie(
     width: float = 550, height: float = 400, fps: float = 24, tags: bytes = b""
 ) -> bytearray:

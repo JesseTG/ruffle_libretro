@@ -1,18 +1,25 @@
-use euclid::Point2D;
+use euclid::{Point2D, Vector2D};
+use ruffle_core::ContextMenuItem;
 use ruffle_core::backend::ui::{
     DialogResultFuture, FileFilter, FontDefinition, FullscreenError, LanguageIdentifier, MouseCursor,
     MultiDialogResultFuture, UiBackend,
 };
+use ruffle_core::events::MouseButton;
 use ruffle_core::font::FontQuery;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use url::Url;
 
+pub use self::menu::Closed;
+
 use self::cursor::Cursors;
+use self::menu::ContextMenu;
 use crate::util::math::Pixels;
+use crate::util::mouse::MouseState;
 
 mod cursor;
+mod menu;
 mod theme;
 
 const DOWNLOAD_FAILED_MESSAGE: &str = "Ruffle failed to open or download this file.";
@@ -56,6 +63,7 @@ pub struct RetroUiBackend {
     /// How long the UI has run for.
     time: Duration,
     cursors: Cursors,
+    menu: Option<ContextMenu>,
 }
 
 impl RetroUiBackend {
@@ -64,6 +72,8 @@ impl RetroUiBackend {
         // TODO: Fall back to the system's fonts, with `egui_system_font_provider` for instance.
         // egui's own have no Arabic, Chinese, Hebrew, Japanese, Korean, or Thai.
         theme::install(&egui);
+        // In a slow movie, a click can take longer than egui allows by default.
+        egui.options_mut(|options| options.input_options.max_click_duration = f64::INFINITY);
 
         let cursors = Cursors::load(&egui);
 
@@ -77,13 +87,58 @@ impl RetroUiBackend {
             input: egui::RawInput::default(),
             time: Duration::ZERO,
             cursors,
+            menu: None,
         }
     }
 
-    /// Tells the UI where the mouse is, in pixels from the stage's top left corner.
-    pub fn move_pointer(&mut self, position: Point2D<i16, Pixels>) {
-        let position = egui::Pos2::from(position.to_f32().to_array());
-        self.input.events.push(egui::Event::PointerMoved(position));
+    /// Tells the UI what the mouse did since the last frame.
+    pub fn handle_mouse(&mut self, old: &MouseState, new: &MouseState) {
+        let events = &mut self.input.events;
+        let position = to_pos2(new.position);
+
+        // The cursor shows up with the mouse's first move or click.
+        if new.delta != Vector2D::zero() || new.button != old.button {
+            events.push(egui::Event::PointerMoved(position));
+        }
+
+        if new.button != old.button {
+            for (button, pressed) in [(old.button, false), (new.button, true)] {
+                if let Some(button) = button.and_then(to_pointer_button) {
+                    events.push(egui::Event::PointerButton {
+                        pos: position,
+                        button,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                }
+            }
+        }
+
+        if let Some(wheel) = new.wheel {
+            events.push(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: egui::vec2(0.0, wheel.lines() as f32),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+    }
+
+    /// Opens a context menu at the mouse's `position`, unless `items` is empty.
+    pub fn open_menu(&mut self, items: Vec<ContextMenuItem>, position: Point2D<i16, Pixels>) {
+        if !items.is_empty() {
+            self.menu = Some(ContextMenu::new(&self.egui, items, to_pos2(position)));
+        }
+    }
+
+    /// The context menu that's open, if any.
+    pub fn menu(&mut self) -> Option<&mut ContextMenu> {
+        self.menu.as_mut()
+    }
+
+    pub fn close_menu(&mut self) -> Option<ContextMenu> {
+        self.menu.take()
     }
 
     /// Runs the UI for a frame that took this long, on a stage of this many pixels.
@@ -104,6 +159,7 @@ impl RetroUiBackend {
             cursors,
             cursor,
             cursor_visible,
+            menu,
             ..
         } = self;
         let egui::FullOutput {
@@ -112,8 +168,11 @@ impl RetroUiBackend {
             pixels_per_point,
             ..
         } = egui.run_ui(input.take(), |ui| {
-            // The rest of the UI goes here.
-            if *cursor_visible {
+            // The rest of the UI goes here. egui may run it twice per frame.
+            if let Some(menu) = menu.as_mut().filter(|menu| menu.closed.is_none()) {
+                menu.show(ui.ctx());
+                cursors.paint(ui.ctx(), MouseCursor::Arrow);
+            } else if *cursor_visible {
                 cursors.paint(ui.ctx(), *cursor);
             }
         });
@@ -133,6 +192,19 @@ impl RetroUiBackend {
             duration,
             level,
         });
+    }
+}
+
+fn to_pos2(position: Point2D<i16, Pixels>) -> egui::Pos2 {
+    position.to_f32().to_array().into()
+}
+
+fn to_pointer_button(button: MouseButton) -> Option<egui::PointerButton> {
+    match button {
+        MouseButton::Left => Some(egui::PointerButton::Primary),
+        MouseButton::Right => Some(egui::PointerButton::Secondary),
+        MouseButton::Middle => Some(egui::PointerButton::Middle),
+        MouseButton::Unknown => None,
     }
 }
 

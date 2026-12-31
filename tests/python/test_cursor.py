@@ -6,10 +6,7 @@ import numpy as np
 from libretro.api.input import Key, KeyModifier, MouseState
 
 from avm1 import assign, call, function, script
-from ruffle import RuffleSession, blank_movie, tag
-
-GRAY = tag(9, bytes([128, 128, 128]))
-"""A background that neither the black nor the white of a cursor blends into."""
+from ruffle import GRAY, RuffleSession, blank_movie
 
 HIDE_ON_CLICK = script(assign("_root.onMouseDown", function(call("Mouse.hide"))))
 

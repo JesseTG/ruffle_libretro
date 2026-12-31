@@ -34,6 +34,7 @@ def test_definitions() -> None:
     assert options == {
         b"ruffle_audio_sample_rate": (b"audio_settings", b"44100"),
         b"ruffle_autoplay": (b"video_settings", b"true"),
+        b"ruffle_context_menu": (b"content_settings", b"enabled"),
         b"ruffle_file_access_policy": (b"content_settings", b"never"),
         b"ruffle_letterbox": (b"video_settings", b"fullscreen"),
         b"ruffle_load_behavior": (b"content_settings", b"streaming"),

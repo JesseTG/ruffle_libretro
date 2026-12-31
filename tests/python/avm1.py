@@ -18,11 +18,14 @@ def script(*statements: bytes) -> bytes:
 # These return an expression, which leaves its value on the stack.
 
 
-def constant(value: str | int) -> bytes:
-    if isinstance(value, str):
-        body = b"\0" + value.encode() + b"\0"
-    else:
-        body = b"\x07" + struct.pack("<i", value)
+def constant(value: str | bool | int) -> bytes:
+    match value:
+        case str():
+            body = b"\0" + value.encode() + b"\0"
+        case bool():
+            body = struct.pack("<B?", 5, value)
+        case int():
+            body = struct.pack("<Bi", 7, value)
     return struct.pack("<BH", 0x96, len(body)) + body
 
 
