@@ -39,12 +39,12 @@ pub fn core_options() -> CoreOptions {
             .with_info("Sets the maximum execution time of ActionScript code, in seconds.")
             .with_category("content_settings")
             .with_values([
-                CoreOptionValue::new("10"),
-                CoreOptionValue::new("15"),
-                CoreOptionValue::new("30"),
-                CoreOptionValue::new("45"),
-                CoreOptionValue::new("60"),
-                CoreOptionValue::new("120"),
+                labeled("10", "10 seconds"),
+                labeled("15", "15 seconds"),
+                labeled("30", "30 seconds"),
+                labeled("45", "45 seconds"),
+                labeled("60", "60 seconds"),
+                labeled("120", "120 seconds"),
                 labeled("18446744073709551616", "No Limit"),
             ]),
         // The values are the names that `StageQuality` parses and prints.
