@@ -21,6 +21,7 @@ use profiling;
 
 #[cfg(feature = "profiler")]
 use profiling::tracy_client;
+use ruffle_core::TickMode;
 use ruffle_core::backend::storage::MemoryStorageBackend;
 use ruffle_core::config::Letterbox;
 use ruffle_core::events::{LogicalKey, MouseButton, NamedKey};
@@ -405,11 +406,13 @@ impl Ruffle {
             .with_log(RetroLogBackend::new())
             .with_video(SoftwareVideoBackend::new())
             .with_autoplay(true)
+            .with_tick_mode(TickMode::ConstantRate)
+            .with_fullscreen(true)
+            // .with_timer_clock(Ticks) Uncomment this next time we update the pinned Ruffle
             .with_letterbox(self.config.letterbox)
             .with_max_execution_duration(self.config.max_execution_duration)
             .with_quality(self.config.quality)
             .with_viewport_dimensions(dimensions.width, dimensions.height, dimensions.scale_factor)
-            .with_fullscreen(true)
             .with_load_behavior(self.config.load_behavior)
             .with_spoofed_url(self.config.spoofed_url.clone())
             .with_player_version(Some(self.config.player_version))
