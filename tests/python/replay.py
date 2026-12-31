@@ -90,8 +90,11 @@ def replay(name: str) -> None:
             for event in takewhile(lambda event: event["type"] != "Wait", events):
                 user.do(event)
 
-        actual = _lines("\n".join(session.traces))
-
+    # A movie that quits leaves the block early. Ruffle's runner stops there too, and still compares.
+    # A panic also shuts the core down, and mustn't pass.
+    assert session.log is not None
+    assert not any("panicked" in record.getMessage() for record in session.log.records)
+    actual = _lines("\n".join(session.traces))
     assert actual == _lines((folder / "output.txt").read_text("utf-8"))
 
 

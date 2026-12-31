@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from libretro import Core
 
+from avm1 import call, constant, script
 from ruffle import RuffleSession, blank_movie
 
 
@@ -80,6 +81,17 @@ def test_reset() -> None:
         session.run()
 
         assert session.traces == ["1", "1"]
+
+
+@pytest.mark.parametrize(("command", "quits"), [("quit", True), ("fullscreen", False)])
+def test_fscommand(command: str, quits: bool) -> None:
+    # A movie's fscommand() compiles to a URL like this.
+    ask = call("_root.getURL", constant(f"FSCommand:{command}"))
+
+    with RuffleSession(blank_movie(tags=script(ask))) as session:
+        session.run()
+
+        assert session.is_shutdown == quits
 
 
 def test_reset_after_a_panic() -> None:

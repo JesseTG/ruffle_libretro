@@ -4,6 +4,7 @@ use std::mem;
 use std::panic;
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
@@ -32,6 +33,7 @@ use ruffle_video_software::backend::SoftwareVideoBackend;
 use thiserror::Error as ThisError;
 
 use crate::backend::audio::{RetroAudioBackend, to_i16};
+use crate::backend::fscommand::RetroFsCommandProvider;
 use crate::backend::log::RetroLogBackend;
 use crate::backend::render::HardwareRenderError::UnsupportedHardwareContext;
 use crate::backend::render::enable_hw_render;
@@ -234,6 +236,14 @@ impl Core for Ruffle {
 
         self.send_ui_messages(&mut runtime.environment());
 
+        // Last, so that the frontend has this frame's picture, sound, and messages.
+        if self.quit_requested.swap(false, Ordering::Relaxed) {
+            info!("The movie asked to quit");
+            if !runtime.environment().shutdown() {
+                warn!("RETRO_ENVIRONMENT_SHUTDOWN failed");
+            }
+        }
+
         #[cfg(feature = "profiler")]
         profiling::finish_frame!();
     }
@@ -405,6 +415,9 @@ impl Ruffle {
             .with_ui(RetroUiBackend::new(self.ui_messages.clone(), language))
             .with_log(RetroLogBackend::new())
             .with_video(SoftwareVideoBackend::new())
+            .with_fs_commands(Box::new(RetroFsCommandProvider {
+                quit_requested: self.quit_requested.clone(),
+            }))
             .with_autoplay(true)
             .with_tick_mode(TickMode::ConstantRate)
             .with_fullscreen(true)

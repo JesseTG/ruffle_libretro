@@ -1,5 +1,7 @@
 use std::collections::VecDeque;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use libretro::{HwContextType, SystemAvInfo, VfsInterface};
 #[cfg(feature = "profiler")]
@@ -32,6 +34,8 @@ pub struct Ruffle {
     /// The time since the previous frame in microseconds, until `run` uses it.
     frame_delta: Option<i64>,
     ui_messages: UiMessageQueue,
+    /// What the player sets when the movie asks to quit, until `run` acts on it.
+    quit_requested: Arc<AtomicBool>,
     #[cfg(feature = "profiler")]
     tracy_client: Option<Client>,
 }
@@ -56,6 +60,7 @@ impl Ruffle {
             mouse_state: MouseState::default(),
             frame_delta: None,
             ui_messages: UiMessageQueue::default(),
+            quit_requested: Arc::default(),
             #[cfg(feature = "profiler")]
             tracy_client: None,
         }
