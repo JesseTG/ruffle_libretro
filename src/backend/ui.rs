@@ -230,7 +230,7 @@ impl UiBackend for RetroUiBackend {
     }
 
     fn set_fullscreen(&mut self, _is_full: bool) -> Result<(), FullscreenError> {
-        todo!()
+        Ok(())
     }
 
     fn display_root_movie_download_failed_message(&self, _invalid_swf: bool, _fetched_error: String) {
