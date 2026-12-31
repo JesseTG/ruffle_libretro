@@ -5,7 +5,7 @@ use std::panic;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, PoisonError};
+use std::sync::{Arc, Once, PoisonError};
 use std::time::Duration;
 
 use euclid::Vector2D;
@@ -130,11 +130,15 @@ impl Core for Ruffle {
         #[cfg(feature = "profiler")]
         profiling::scope!("retro_init");
 
-        let existing_panic_handler = panic::take_hook();
-        panic::set_hook(Box::new(move |info| {
-            error!("{info}");
-            existing_panic_handler(info);
-        }));
+        // Only once, or a core that stays loaded would add a hook for each game.
+        static PANIC_HOOK: Once = Once::new();
+        PANIC_HOOK.call_once(|| {
+            let existing_panic_handler = panic::take_hook();
+            panic::set_hook(Box::new(move |info| {
+                error!("{info}");
+                existing_panic_handler(info);
+            }));
+        });
     }
 
     fn deinit(&mut self) {

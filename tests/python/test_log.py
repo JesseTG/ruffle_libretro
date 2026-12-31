@@ -37,6 +37,22 @@ def test_error() -> None:
     assert (logging.ERROR, message) in first_lines
 
 
+def test_logs_a_panic_once_after_loading_again() -> None:
+    with RuffleSession("avm1/looping"):
+        pass
+
+    # Ruffle's own runner expects this movie to panic too.
+    with RuffleSession("from_gnash/misc-ming.all/get_frame_number_test") as session:
+        for _ in range(6):
+            session.run()  # Leaves the block if the core has already shut down.
+
+    panics = [text for _, text in records(session) if "panicked at " in text]
+    if not panics:
+        pytest.skip("this movie only makes debug builds panic")
+
+    assert len(panics) == 1
+
+
 def test_rust_log(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RUST_LOG", "ruffle_libretro::backend::log=info")
 
