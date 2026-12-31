@@ -15,13 +15,15 @@ struct RetroLogger {
 
 impl RetroLogger {
     /// Keeps the records that the `RUST_LOG` environment variable asks for, in `env_logger`'s syntax.
-    /// Keeps them all if it's unset.
+    /// If unset, keeps all internal Debug (or higher) logs and all third-party Info (or higher) logs
     fn new() -> Self {
         let mut builder = FilterBuilder::new();
 
         match std::env::var("RUST_LOG") {
             Ok(directives) if !directives.trim().is_empty() => builder.parse(&directives),
-            _ => builder.filter(None, LevelFilter::Trace),
+            _ => builder
+                .filter(None, LevelFilter::Info)
+                .filter(Some("ruffle_libretro"), LevelFilter::Debug),
         };
 
         Self {
