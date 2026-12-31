@@ -6,12 +6,14 @@ use ruffle_core::backend::ui::{
 use ruffle_core::font::FontQuery;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 use url::Url;
 
 use self::cursor::Cursors;
 use crate::util::math::Pixels;
 
 mod cursor;
+mod theme;
 
 const DOWNLOAD_FAILED_MESSAGE: &str = "Ruffle failed to open or download this file.";
 
@@ -51,12 +53,18 @@ pub struct RetroUiBackend {
     egui: egui::Context,
     /// What egui hears of in its next frame.
     input: egui::RawInput,
+    /// How long the UI has run for.
+    time: Duration,
     cursors: Cursors,
 }
 
 impl RetroUiBackend {
     pub fn new(messages: UiMessageQueue, language: LanguageIdentifier) -> Self {
         let egui = egui::Context::default();
+        // TODO: Fall back to the system's fonts, with `egui_system_font_provider` for instance.
+        // egui's own have no Arabic, Chinese, Hebrew, Japanese, Korean, or Thai.
+        theme::install(&egui);
+
         let cursors = Cursors::load(&egui);
 
         Self {
@@ -67,6 +75,7 @@ impl RetroUiBackend {
             language,
             egui,
             input: egui::RawInput::default(),
+            time: Duration::ZERO,
             cursors,
         }
     }
@@ -77,10 +86,14 @@ impl RetroUiBackend {
         self.input.events.push(egui::Event::PointerMoved(position));
     }
 
-    /// Runs the UI for one frame, on a stage of this many pixels.
-    pub fn run(&mut self, width: u32, height: u32) -> UiOutput {
+    /// Runs the UI for a frame that took this long, on a stage of this many pixels.
+    pub fn run(&mut self, frame_time: Duration, width: u32, height: u32) -> UiOutput {
         #[cfg(feature = "profiler")]
         profiling::scope!("RetroUiBackend::run");
+
+        self.time += frame_time;
+        self.input.time = Some(self.time.as_secs_f64());
+        self.input.predicted_dt = frame_time.as_secs_f32();
 
         let size = egui::vec2(width as f32, height as f32);
         self.input.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size));

@@ -220,7 +220,9 @@ impl Core for Ruffle {
                 // Ruffle wants milliseconds, we have microseconds.
             }
 
-            Self::render_graphics(&mut player, &geometry, runtime);
+            // The frontend's time can be negative, but egui's can't.
+            let frame_time = Duration::from_micros(delta.try_into().unwrap_or(0));
+            Self::render_graphics(&mut player, frame_time, &geometry, runtime);
 
             self.send_audio(&mut player, runtime);
 
@@ -680,8 +682,8 @@ impl Ruffle {
         self.mouse_state = new_mouse_state;
     }
 
-    fn render_graphics(player: &mut Player, geometry: &GameGeometry, runtime: &Runtime<'_>) {
-        let ui = ui_backend(player).run(geometry.base_width, geometry.base_height);
+    fn render_graphics(player: &mut Player, frame_time: Duration, geometry: &GameGeometry, runtime: &Runtime<'_>) {
+        let ui = ui_backend(player).run(frame_time, geometry.base_width, geometry.base_height);
         (player.renderer_mut() as &mut dyn Any)
             .downcast_mut::<VulkanWgpuRenderBackend>()
             .expect("Unexpected RenderBackend implementation")
