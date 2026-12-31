@@ -21,16 +21,16 @@ use ruffle_render::quality::StageQuality;
 use ruffle_render::shape_utils::DistilledShape;
 use ruffle_render_wgpu::backend::WgpuRenderBackend;
 use ruffle_render_wgpu::descriptors::Descriptors;
+use wgpu_core::api::Vulkan;
 
 use crate::backend::render::vulkan::render_interface::VulkanRenderInterface;
 use crate::backend::ui::UiOutput;
 
 use self::ffi::retro_hw_render_interface_vulkan;
-use self::target::{RetroImage, RetroTextureTarget};
-use self::util::create_descriptors;
+use self::target::{RetroImage, RetroTextureTarget, get_vk_device};
+use self::util::{create_descriptors, load_instance};
 
 pub mod ffi;
-mod global;
 pub mod negotiation;
 mod queue;
 pub mod render_interface;
@@ -52,15 +52,15 @@ pub struct VulkanWgpuRenderBackend {
 }
 
 impl VulkanContext {
-    #[expect(static_mut_refs, reason = "the frontend calls the core from one thread at a time")]
     pub fn new(geometry: &GameGeometry, hw_render: &retro_hw_render_interface_vulkan) -> Result<Self, Box<dyn Error>> {
         #[cfg(feature = "profiler")]
         profiling::scope!("VulkanContext::new");
         let interface = VulkanRenderInterface::new(hw_render)?;
 
         unsafe {
-            let instance = global::INSTANCE.as_ref().unwrap();
-            let descriptors = create_descriptors(instance, &interface)?;
+            let instance = load_instance(interface.get_instance_proc_addr(), interface.instance())?;
+            let instance = wgpu::Instance::from_hal::<Vulkan>(instance);
+            let descriptors = create_descriptors(&instance, &interface)?;
             let (width, height) = (geometry.base_width, geometry.base_height);
             let image = RetroImage::new(&descriptors.device, (width, height), wgpu::TextureFormat::Rgba8Unorm)?;
 
@@ -237,45 +237,28 @@ impl RenderBackend for VulkanWgpuRenderBackend {
 }
 
 impl Drop for VulkanContext {
-    #[expect(static_mut_refs, reason = "the frontend calls the core from one thread at a time")]
     fn drop(&mut self) {
         debug!("VulkanContext::drop");
         #[cfg(feature = "profiler")]
         profiling::scope!("VulkanContext::drop");
-        unsafe {
-            if global::DEVICE.is_none() {
-                return;
-            }
 
-            {
-                let device = global::DEVICE.as_ref().unwrap();
-                {
-                    #[cfg(feature = "profiler")]
-                    profiling::scope!("vkDeviceWaitIdle");
-                    self.interface.lock_queue();
-                    let result = device.device_wait_idle();
-                    self.interface.unlock_queue();
-                    if let Err(e) = result {
-                        warn!("vkDeviceWaitIdle({:?}) failed with {e}", device.handle());
-                    }
-                }
-
-                // The image goes after this function, once nothing draws it anymore.
-                self.interface.wait_sync_index();
-            } // Scoped to prevent misuse after being dropped
-
-            // Also, don't destroy the underlying VkInstance or VkDevice.
-            // We created them, but RetroArch took ownership of them,
-            // so it's responsible for cleanup.
-
-            global::DEVICE = None;
-            global::INSTANCE = None;
-            global::ENTRY = None;
-
-            #[cfg(debug_assertions)]
-            {
-                global::DEBUG_UTILS = None;
+        let device = unsafe { get_vk_device(&self.descriptors.device) };
+        {
+            #[cfg(feature = "profiler")]
+            profiling::scope!("vkDeviceWaitIdle");
+            self.interface.lock_queue();
+            let result = unsafe { device.device_wait_idle() };
+            self.interface.unlock_queue();
+            if let Err(e) = result {
+                warn!("vkDeviceWaitIdle({:?}) failed with {e}", device.handle());
             }
         }
+
+        // The image goes after this function, once nothing draws it anymore.
+        self.interface.wait_sync_index();
+
+        // Don't destroy the underlying VkInstance or VkDevice.
+        // We created them, but RetroArch took ownership of them,
+        // so it's responsible for cleanup.
     }
 }

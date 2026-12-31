@@ -1,9 +1,11 @@
 use std::ffi::CStr;
 use std::fmt::{Debug, Formatter};
 
+use ash::StaticFn;
 use ash::vk;
 use ash::vk::{ExtensionProperties, LayerProperties};
 use ruffle_render_wgpu::descriptors::Descriptors;
+use wgpu::InstanceFlags;
 use wgpu_core::api::Vulkan;
 use wgpu_hal::{Api, ExposedAdapter, OpenDevice};
 
@@ -164,6 +166,43 @@ pub fn get_android_sdk_version() -> anyhow::Result<u32> {
             0
         }
     };
+}
+
+/// What wgpu wants of an instance.
+pub const INSTANCE_FLAGS: InstanceFlags = if cfg!(debug_assertions) {
+    InstanceFlags::VALIDATION.union(InstanceFlags::DEBUG)
+} else {
+    InstanceFlags::empty()
+};
+
+/// Wraps the frontend's `VkInstance`, which `create_instance` made with the same extensions.
+pub unsafe fn load_instance(
+    get_instance_proc_addr: vk::PFN_vkGetInstanceProcAddr,
+    instance: vk::Instance,
+) -> anyhow::Result<VulkanInstance> {
+    #[cfg(feature = "profiler")]
+    profiling::scope!("util::load_instance");
+    let static_fn = StaticFn { get_instance_proc_addr };
+
+    unsafe {
+        let entry = ash::Entry::from_static_fn(static_fn.clone());
+        let instance = ash::Instance::load(&static_fn, instance);
+        let driver_api_version = entry.try_enumerate_instance_version()?.unwrap_or(vk::API_VERSION_1_0);
+        let extensions = VulkanInstance::desired_extensions(&entry, driver_api_version, INSTANCE_FLAGS)?;
+
+        Ok(VulkanInstance::from_raw(
+            entry,
+            instance,
+            driver_api_version,
+            get_android_sdk_version()?,
+            None,
+            extensions,
+            INSTANCE_FLAGS,
+            Default::default(),
+            false,                 // Whether NVIDIA's Optimus layer is there, which only `enumerate_adapters` asks.
+            Some(Box::new(|| {})), // The frontend owns the VkInstance.
+        )?)
+    }
 }
 
 pub unsafe fn create_descriptors(

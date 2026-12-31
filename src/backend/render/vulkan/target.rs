@@ -231,6 +231,6 @@ impl RenderTarget for RetroTextureTarget {
     }
 }
 
-unsafe fn get_vk_device(device: &wgpu::Device) -> ash::Device {
+pub(super) unsafe fn get_vk_device(device: &wgpu::Device) -> ash::Device {
     device.as_hal::<Vulkan>().unwrap().raw_device().clone()
 }

@@ -1,7 +1,8 @@
 use std::ffi::{CStr, c_char, c_uint, c_void};
 use std::fmt::Debug;
+use std::sync::LazyLock;
 
-use anyhow::{anyhow, bail, ensure};
+use anyhow::{anyhow, bail};
 use ash::StaticFn;
 use ash::khr::surface;
 use ash::vk::{self, DeviceCreateInfo, DeviceQueueCreateInfo, QueueFamilyProperties, QueueFlags, SurfaceKHR};
@@ -9,11 +10,8 @@ use ash::vk::{ApplicationInfo, PFN_vkGetInstanceProcAddr};
 use libretro::{Environment, HwRenderContextNegotiationInterfaceType};
 use log::{debug, error, info, log_enabled, warn};
 use thiserror::Error as ThisError;
-use wgpu::InstanceFlags;
-use wgpu_hal::api::Vulkan;
 
 use crate::backend::render::HardwareRenderError;
-use crate::backend::render::vulkan::global;
 use crate::backend::render::vulkan::util::{PropertiesFormat, QueueFamilies, Queues};
 use crate::backend::render::wgpu::required_limits;
 use crate::built_info;
@@ -23,7 +21,7 @@ use super::ffi::{
     retro_hw_render_context_negotiation_interface_vulkan, retro_vulkan_context, retro_vulkan_create_device_wrapper_t,
     retro_vulkan_create_instance_wrapper_t,
 };
-use super::util::{QueueFamily, VulkanInstance, get_android_sdk_version};
+use super::util::{INSTANCE_FLAGS, QueueFamily, VulkanInstance, load_instance};
 
 #[derive(ThisError, Debug)]
 pub enum VulkanNegotiationError {
@@ -48,27 +46,25 @@ pub enum VulkanNegotiationError {
 /// (See the git blame for this line for details.)
 const APPLICATION_NAME: &[u8] = b"ruffle_libretro\0";
 
-#[expect(static_mut_refs, reason = "the frontend calls the core from one thread at a time")]
 unsafe extern "C" fn get_application_info() -> *const ApplicationInfo<'static> {
+    // The frontend gets a pointer to this. It's the same for every game.
+    static APPLICATION_INFO: LazyLock<ApplicationInfo<'static>> = LazyLock::new(|| {
+        ApplicationInfo::default()
+            .api_version(vk::API_VERSION_1_3)
+            .application_name(unsafe { CStr::from_ptr(APPLICATION_NAME.as_ptr() as *const c_char) })
+            .application_version(vk::make_api_version(
+                0,
+                built_info::PKG_VERSION_MAJOR.parse().unwrap(),
+                built_info::PKG_VERSION_MINOR.parse().unwrap(),
+                built_info::PKG_VERSION_PATCH.parse().unwrap(),
+            ))
+    });
+
     debug!("get_application_info()");
     #[cfg(feature = "profiler")]
     profiling::scope!("retro_hw_render_context_negotiation_interface_vulkan::get_application_info");
 
-    if global::APPLICATION_INFO.is_none() {
-        global::APPLICATION_INFO = Some(
-            ApplicationInfo::default()
-                .api_version(vk::API_VERSION_1_3)
-                .application_name(CStr::from_ptr(APPLICATION_NAME.as_ptr() as *const c_char))
-                .application_version(vk::make_api_version(
-                    0,
-                    built_info::PKG_VERSION_MAJOR.parse().unwrap(),
-                    built_info::PKG_VERSION_MINOR.parse().unwrap(),
-                    built_info::PKG_VERSION_PATCH.parse().unwrap(),
-                )),
-        );
-    }
-
-    global::APPLICATION_INFO.as_ref().unwrap()
+    &*APPLICATION_INFO
 }
 
 unsafe extern "C" fn create_instance(
@@ -117,19 +113,13 @@ unsafe fn create_instance_impl(
     let entry = {
         #[cfg(feature = "profiler")]
         profiling::scope!("ash::Entry::from_static_fn");
-        ash::Entry::from_static_fn(static_fn.clone())
+        ash::Entry::from_static_fn(static_fn)
     };
 
     let driver_api_version = entry.try_enumerate_instance_version()?.unwrap_or(vk::API_VERSION_1_0);
     // vkEnumerateInstanceVersion isn't available in Vulkan 1.0
 
-    let flags = if cfg!(debug_assertions) {
-        InstanceFlags::VALIDATION | InstanceFlags::DEBUG
-    } else {
-        InstanceFlags::empty()
-    };
-
-    let required_instance_extensions = VulkanInstance::desired_extensions(&entry, driver_api_version, flags)?;
+    let required_instance_extensions = VulkanInstance::desired_extensions(&entry, driver_api_version, INSTANCE_FLAGS)?;
     // This function will strip unsupported instance extensions,
     // so we don't need to check for them ourselves.
 
@@ -151,57 +141,9 @@ unsafe fn create_instance_impl(
         bail!("create_instance_wrapper returned VK_NULL_HANDLE");
     }
 
-    // TODO: Clean up vk_instance if any function beyond here returns an error
-    let has_nv_optimus = {
-        let instance_layers = entry.enumerate_instance_layer_properties()?;
-        let nv_optimus_layer = c"VK_LAYER_NV_optimus";
-        instance_layers
-            .iter()
-            .any(|layer| CStr::from_ptr(layer.layer_name.as_ptr()) == nv_optimus_layer)
-    };
-
-    let ash_instance = {
-        #[cfg(feature = "profiler")]
-        profiling::scope!("ash::Instance::load");
-        ash::Instance::load(&static_fn, vk_instance)
-    };
-
-    #[cfg(debug_assertions)]
-    {
-        global::DEBUG_UTILS = Some(ash::ext::debug_utils::Instance::new(&entry, &ash_instance));
-    }
-
-    let instance = unsafe {
-        #[cfg(feature = "profiler")]
-        profiling::scope!("VulkanInstance::from_raw");
-        VulkanInstance::from_raw(
-            entry.clone(),
-            ash_instance,
-            driver_api_version,
-            get_android_sdk_version()?,
-            None,
-            required_instance_extensions,
-            flags,
-            Default::default(),
-            has_nv_optimus,
-            Some(Box::new(|| {})),
-            // A drop callback means wgpu is *not* responsible for destroying the VkInstance
-            // (in this case, that falls on the libretro frontend)
-        )?
-    };
-
-    let instance = {
-        #[cfg(feature = "profiler")]
-        profiling::scope!("wgpu::Instance::from_hal");
-
-        wgpu::Instance::from_hal::<Vulkan>(instance)
-    };
-
-    global::ENTRY = Some(entry);
-    global::INSTANCE = Some(instance);
-
     Ok(vk_instance)
 }
+
 /// Provided to pacify RetroArch, as it still wants create_device defined
 /// even if it uses create_device2 instead
 unsafe extern "C" fn create_device(
@@ -223,39 +165,26 @@ unsafe extern "C" fn create_device(
 }
 
 /// Exists to simplify error reporting
-#[expect(static_mut_refs, reason = "the frontend calls the core from one thread at a time")]
 unsafe fn create_device2_impl(
-    _instance: vk::Instance,
+    instance: vk::Instance,
     gpu: vk::PhysicalDevice,
     surface: Option<vk::SurfaceKHR>,
     get_instance_proc_addr: Option<PFN_vkGetInstanceProcAddr>,
     create_device_wrapper: retro_vulkan_create_device_wrapper_t,
     opaque: *mut c_void,
 ) -> anyhow::Result<retro_vulkan_context> {
-    ensure!(
-        get_instance_proc_addr.is_some(),
-        "Frontend provided a null get_instance_proc_addr"
-    );
+    let Some(get_instance_proc_addr) = get_instance_proc_addr else {
+        bail!("Frontend provided a null get_instance_proc_addr");
+    };
 
     let create_device_wrapper = match create_device_wrapper {
         Some(d) => d,
         None => bail!("Frontend provided a null create_device_wrapper"),
     };
 
-    let entry = global::ENTRY
-        .as_ref()
-        .expect("ENTRY should've been initialized in create_instance");
-    let hal_instance = global::INSTANCE
-        .as_ref()
-        .expect("INSTANCE should've been initialized in create_instance")
-        .as_hal::<Vulkan>()
-        .expect("INSTANCE should be based on Vulkan");
+    let hal_instance = load_instance(get_instance_proc_addr, instance)?;
+    let entry = hal_instance.shared_instance().entry();
     let instance = hal_instance.shared_instance().raw_instance();
-
-    #[cfg(debug_assertions)]
-    let _debug_utils = global::DEBUG_UTILS
-        .as_ref()
-        .expect("DEBUG_UTILS should've been initialized in create_instance");
 
     match entry.try_enumerate_instance_version() {
         Ok(Some(version)) => {
@@ -365,7 +294,7 @@ unsafe fn create_device2_impl(
         );
     }
 
-    let device = create_logical_device(hal_instance, gpu, &queue_families, |info| {
+    let device = create_logical_device(&hal_instance, gpu, &queue_families, |info| {
         let device = {
             #[cfg(feature = "profiler")]
             profiling::scope!("create_device_wrapper");
@@ -382,8 +311,6 @@ unsafe fn create_device2_impl(
     debug!("Created VkDevice {:?}", device.handle());
 
     let queues = Queues::new(&device, &queue_families);
-
-    global::DEVICE = Some(device.clone());
 
     Ok(retro_vulkan_context {
         device: device.handle(),

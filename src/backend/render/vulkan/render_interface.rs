@@ -73,6 +73,7 @@ pub struct VulkanRenderInterface {
     device: vk::Device,
     queue: vk::Queue,
     queue_index: u32,
+    get_instance_proc_addr: vk::PFN_vkGetInstanceProcAddr,
     set_image: unsafe extern "C" fn(*mut c_void, *const retro_vulkan_image, u32, *const vk::Semaphore, u32),
     get_sync_index: unsafe extern "C" fn(*mut c_void) -> u32,
     get_sync_index_mask: unsafe extern "C" fn(*mut c_void) -> u32,
@@ -105,6 +106,10 @@ impl VulkanRenderInterface {
         if interface.queue == vk::Queue::null() {
             Err(NullQueue)?;
         }
+
+        let get_instance_proc_addr = interface
+            .get_instance_proc_addr
+            .ok_or(NullInterfaceFunction("get_instance_proc_addr"))?;
 
         let get_sync_index = interface
             .get_sync_index
@@ -139,6 +144,7 @@ impl VulkanRenderInterface {
             device: interface.device,
             queue: interface.queue,
             queue_index: interface.queue_index,
+            get_instance_proc_addr,
             set_image,
             get_sync_index,
             get_sync_index_mask,
@@ -152,6 +158,10 @@ impl VulkanRenderInterface {
 
     pub fn instance(&self) -> vk::Instance {
         self.instance
+    }
+
+    pub fn get_instance_proc_addr(&self) -> vk::PFN_vkGetInstanceProcAddr {
+        self.get_instance_proc_addr
     }
 
     pub fn device(&self) -> vk::Device {
