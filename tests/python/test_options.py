@@ -33,12 +33,13 @@ def test_definitions() -> None:
 
     assert options == {
         b"ruffle_audio_sample_rate": (b"audio_settings", b"44100"),
-        b"ruffle_autoplay": (b"video_settings", b"true"),
         b"ruffle_context_menu": (b"content_settings", b"enabled"),
         b"ruffle_file_access_policy": (b"content_settings", b"never"),
         b"ruffle_letterbox": (b"video_settings", b"fullscreen"),
         b"ruffle_load_behavior": (b"content_settings", b"streaming"),
         b"ruffle_max_execution_duration": (b"content_settings", b"15"),
+        b"ruffle_player_runtime": (b"content_settings", b"flash_player"),
+        b"ruffle_player_version": (b"content_settings", b"32"),
         b"ruffle_quality": (b"video_settings", b"high"),
         b"ruffle_spoofed_url": (b"content_settings", b"none"),
         b"ruffle_web_browser_access": (b"content_settings", b"off"),
@@ -82,25 +83,38 @@ def test_audio_sample_rate_after_reset(frontend: type[RuffleSession], sample_rat
         assert len(session.audio.buffer) - before == sample_rate // 24 * 2  # Two channels
 
 
-@pytest.mark.parametrize(("value", "traces"), [("true", ["1", "2"]), ("false", [])])
-def test_autoplay(value: str, traces: list[str]) -> None:
-    with RuffleSession("avm1/looping", options={"ruffle_autoplay": value}) as session:
-        session.run()
-        session.run()
-
-        assert session.traces == traces
+def player_movie() -> bytearray:
+    """Return a movie that traces the player's version and type."""
+    return blank_movie(
+        tags=script(trace(get("$version")), trace(get("System.capabilities.playerType")))
+    )
 
 
-def test_autoplay_after_reset() -> None:
-    with RuffleSession("avm1/looping", options={"ruffle_autoplay": "false"}) as session:
+@pytest.mark.parametrize(
+    ("options", "version", "player_type"),
+    [
+        ({}, "32", "StandAlone"),
+        ({"ruffle_player_version": "9"}, "9", "StandAlone"),
+        ({"ruffle_player_runtime": "air"}, "32", "Desktop"),
+    ],
+)
+def test_player(options: dict[str, str], version: str, player_type: str) -> None:
+    with RuffleSession(player_movie(), options=options) as session:
         session.run()
-        session.options.variables["ruffle_autoplay"] = "true"
-        session.run()
-        assert session.traces == []
 
+        [full_version, reported_type] = session.traces
+        assert full_version.endswith(f" {version},0,0,0")
+        assert reported_type == player_type
+
+
+def test_player_after_reset() -> None:
+    with RuffleSession(player_movie()) as session:
+        session.run()
+        session.options.variables["ruffle_player_runtime"] = "air"
         session.reset()
         session.run()
-        assert session.traces == ["1"]
+
+        assert session.traces[1::2] == ["StandAlone", "Desktop"]
 
 
 @pytest.mark.parametrize("value", ["streaming", "blocking", "delayed"])

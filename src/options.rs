@@ -1,4 +1,5 @@
 use libretro::{CoreOptionCategory, CoreOptionDefinition, CoreOptionValue, CoreOptions};
+use ruffle_core::NEWEST_PLAYER_VERSION;
 
 pub enum FileAccessPolicy {
     Never,
@@ -21,11 +22,6 @@ fn labeled(value: &str, label: &str) -> CoreOptionValue {
 /// The third argument of `CoreOptionDefinition::new` is the default value.
 pub fn core_options() -> CoreOptions {
     CoreOptions::new([
-        CoreOptionDefinition::new("ruffle_autoplay", "Video > Autoplay", "true")
-            .with_categorized_description("Autoplay")
-            .with_info("Setting 'Video > Autoplay' will start playing the movie immediately upon load.")
-            .with_category("video_settings")
-            .with_values([CoreOptionValue::new("true"), CoreOptionValue::new("false")]),
         CoreOptionDefinition::new("ruffle_letterbox", "Video > Letterbox", "fullscreen")
             .with_categorized_description("Letterbox")
             .with_info(
@@ -112,6 +108,21 @@ pub fn core_options() -> CoreOptions {
                 CoreOptionValue::new("blocking"),
                 CoreOptionValue::new("delayed"),
             ]),
+        CoreOptionDefinition::new("ruffle_player_version", "Content > Player Version", "32")
+            .with_categorized_description("Player Version")
+            .with_info(
+                "The Flash Player version the movie thinks it runs on. Some movies demand a certain one. If unsure, leave at 32. Takes effect on restart.",
+            )
+            .with_category("content_settings")
+            .with_values((1..=NEWEST_PLAYER_VERSION).map(|version| CoreOptionValue::new(version.to_string()))),
+        // The values are the names that `PlayerRuntime` parses and prints.
+        CoreOptionDefinition::new("ruffle_player_runtime", "Content > Player Runtime", "flash_player")
+            .with_categorized_description("Player Runtime")
+            .with_info(
+                "Adobe AIR is for movies packaged as desktop or mobile apps. If unsure, leave on Flash Player. Takes effect on restart.",
+            )
+            .with_category("content_settings")
+            .with_values([labeled("flash_player", "Flash Player"), labeled("air", "Adobe AIR")]),
         CoreOptionDefinition::new("ruffle_audio_sample_rate", "Audio > Sample Rate", "44100")
             .with_categorized_description("Sample Rate")
             .with_info("Configures how the root movie should be loaded.")

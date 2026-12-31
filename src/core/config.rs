@@ -1,11 +1,10 @@
 use crate::options::{FileAccessPolicy, WebBrowserAccess};
-use ruffle_core::LoadBehavior;
 use ruffle_core::config::Letterbox;
+use ruffle_core::{LoadBehavior, PlayerRuntime};
 use ruffle_render::quality::StageQuality;
 use std::time::Duration;
 
 pub struct Config {
-    pub(crate) autoplay: bool,
     pub(crate) letterbox: Letterbox,
     pub(crate) max_execution_duration: Duration,
     pub(crate) load_behavior: LoadBehavior,
@@ -15,12 +14,13 @@ pub struct Config {
     pub(crate) sample_rate: u32,
     pub(crate) quality: StageQuality,
     pub(crate) context_menu: bool,
+    pub(crate) player_version: u8,
+    pub(crate) player_runtime: PlayerRuntime,
 }
 
 impl Config {
     pub fn new() -> Self {
         Self {
-            autoplay: defaults::AUTOPLAY,
             letterbox: defaults::LETTERBOX,
             max_execution_duration: defaults::MAX_EXECUTION_DURATION,
             load_behavior: defaults::LOAD_BEHAVIOR,
@@ -30,22 +30,25 @@ impl Config {
             sample_rate: defaults::SAMPLE_RATE,
             quality: defaults::QUALITY,
             context_menu: defaults::CONTEXT_MENU,
+            player_version: defaults::PLAYER_VERSION,
+            player_runtime: defaults::PLAYER_RUNTIME,
         }
     }
 }
 
 pub mod defaults {
     use crate::options::{FileAccessPolicy, WebBrowserAccess};
-    use ruffle_core::LoadBehavior;
     use ruffle_core::config::Letterbox;
+    use ruffle_core::{LoadBehavior, PlayerRuntime};
     use ruffle_render::quality::StageQuality;
     use std::time::Duration;
 
-    pub const AUTOPLAY: bool = true;
     pub const LETTERBOX: Letterbox = Letterbox::Fullscreen;
     pub const MAX_EXECUTION_DURATION: Duration = Duration::from_secs(15);
     pub const QUALITY: StageQuality = StageQuality::High;
     pub const CONTEXT_MENU: bool = true;
+    pub const PLAYER_VERSION: u8 = 32;
+    pub const PLAYER_RUNTIME: PlayerRuntime = PlayerRuntime::FlashPlayer;
     pub const LOAD_BEHAVIOR: LoadBehavior = LoadBehavior::Streaming;
     pub const FILE_ACCESS_POLICY: FileAccessPolicy = FileAccessPolicy::Never;
     pub const WEB_BROWSER_ACCESS: WebBrowserAccess = WebBrowserAccess::Ignore;

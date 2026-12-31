@@ -404,14 +404,16 @@ impl Ruffle {
             .with_ui(RetroUiBackend::new(self.ui_messages.clone(), language))
             .with_log(RetroLogBackend::new())
             .with_video(SoftwareVideoBackend::new())
-            .with_autoplay(self.config.autoplay)
+            .with_autoplay(true)
             .with_letterbox(self.config.letterbox)
             .with_max_execution_duration(self.config.max_execution_duration)
             .with_quality(self.config.quality)
             .with_viewport_dimensions(dimensions.width, dimensions.height, dimensions.scale_factor)
             .with_fullscreen(true)
             .with_load_behavior(self.config.load_behavior)
-            .with_spoofed_url(self.config.spoofed_url.clone());
+            .with_spoofed_url(self.config.spoofed_url.clone())
+            .with_player_version(Some(self.config.player_version))
+            .with_player_runtime(self.config.player_runtime);
 
         let builder = match env.save_directory() {
             Some(base_path) => {
@@ -438,12 +440,6 @@ impl Ruffle {
     fn update_options(&mut self, env: &mut Environment<'_>) {
         #[cfg(feature = "profiler")]
         profiling::scope!("Ruffle::on_options_changed");
-        self.config.autoplay = match env.get_variable("ruffle_autoplay").as_deref() {
-            Some("true") => true,
-            Some("false") => false,
-            _ => defaults::AUTOPLAY,
-        };
-
         self.config.letterbox = match env.get_variable("ruffle_letterbox").as_deref() {
             Some("off") => Letterbox::Off,
             Some("fullscreen") => Letterbox::Fullscreen,
@@ -482,6 +478,16 @@ impl Ruffle {
             Some("external") => WebBrowserAccess::OpenInBrowser,
             _ => defaults::WEB_BROWSER_ACCESS,
         };
+
+        self.config.player_version = env
+            .get_variable("ruffle_player_version")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(defaults::PLAYER_VERSION);
+
+        self.config.player_runtime = env
+            .get_variable("ruffle_player_runtime")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(defaults::PLAYER_RUNTIME);
 
         self.config.sample_rate = env
             .get_variable("ruffle_audio_sample_rate")
