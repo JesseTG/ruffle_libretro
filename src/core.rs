@@ -7,8 +7,8 @@ use euclid::Size2D;
 use libretro::{HwContextType, SystemAvInfo, VfsInterface};
 #[cfg(feature = "profiler")]
 use profiling::tracy_client::Client;
-use ruffle_core::PlayerEvent;
 use ruffle_core::tag_utils::SwfMovieData;
+use ruffle_core::{PlayerEvent, StageAlign, StageScaleMode};
 
 use crate::backend::render::RenderContext;
 use crate::backend::ui::UiMessageQueue;
@@ -35,6 +35,10 @@ pub struct Ruffle {
     last_picture: Size2D<u32, Pixels>,
     vfs: Option<VfsInterface>,
     config: Config,
+    /// The movie's own, from before the core option overrode it.
+    movie_scale_mode: StageScaleMode,
+    /// The same for the alignment.
+    movie_align: StageAlign,
     /// Whether the frontend takes samples as `f32`, which it decides once per game.
     float_audio: bool,
     queued_events: VecDeque<PlayerEvent>,
@@ -66,6 +70,8 @@ impl Ruffle {
             last_picture: Size2D::default(),
             vfs: None,
             config: Config::new(),
+            movie_scale_mode: StageScaleMode::default(),
+            movie_align: StageAlign::default(),
             float_audio: false,
             queued_events: VecDeque::with_capacity(16),
             mouse_state: MouseState::default(),

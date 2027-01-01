@@ -5,22 +5,24 @@ import pytest
 from libretro.api.video import HardwareContext
 from libretro.drivers.video import FrameBufferSpecial, MultiVideoDriver
 
-from avm1 import call, constant, script
+from avm1 import assign, call, constant, function, get, script, trace
 from ruffle import GRAY, RuffleSession, blank_movie, frontend
 
-BOX = blank_movie(
-    tags=GRAY
-    + script(
+
+def box_movie(*statements: bytes) -> bytearray:
+    """Return a movie with a white box of 330x240 in the middle of a gray stage of 550x400."""
+    box = (
         call("_root.beginFill", constant(0xFFFFFF)),
         call("_root.moveTo", constant(110), constant(80)),
-        *(
-            call("_root.lineTo", constant(x), constant(y))
-            for x, y in [(440, 80), (440, 320), (110, 320)]
-        ),
+        call("_root.lineTo", constant(440), constant(80)),
+        call("_root.lineTo", constant(440), constant(320)),
+        call("_root.lineTo", constant(110), constant(320)),
         call("_root.endFill"),
     )
-)
-"""Has a white box of 330x240 in the middle of a gray stage of 550x400."""
+    return blank_movie(tags=GRAY + script(*box, *statements))
+
+
+BOX = box_movie()
 
 
 class ScreenSession(RuffleSession):
@@ -175,3 +177,101 @@ def test_aspect_ratio_during_the_movie() -> None:
         assert session.aspect_ratio == pytest.approx(16 / 9)
         assert session.size == session.base_size
         assert session.traces == ["1", "2"]
+
+
+@pytest.mark.parametrize(
+    ("value", "name", "width", "box"),
+    [
+        ("show_all", "showAll", "550", (190, 80, 520, 320)),
+        ("no_border", "noBorder", "550", (142, 45, 569, 355)),
+        ("exact_fit", "exactFit", "550", (142, 80, 569, 320)),
+        ("no_scale", "noScale", "711", (190, 80, 520, 320)),
+    ],
+)
+def test_scale_mode(value: str, name: str, width: str, box: tuple[int, ...]) -> None:
+    movie = box_movie(trace(get("Stage.scaleMode")), trace(get("Stage.width")))
+    options = {"ruffle_aspect_ratio": "16:9", "ruffle_scale_mode": value}
+    with ScreenSession(movie, options=options) as session:
+        session.run()
+
+        assert session.traces == [name, width]
+        assert session.box == pytest.approx(box, abs=1)
+
+
+def test_no_scale_follows_the_resolution() -> None:
+    options = {"ruffle_resolution": "2", "ruffle_scale_mode": "no_scale"}
+    with ScreenSession(box_movie(trace(get("Stage.width"))), options=options) as session:
+        session.run()
+
+        assert session.traces == ["550"]
+        assert session.box == (220, 160, 880, 640)
+
+
+@pytest.mark.parametrize(
+    ("value", "wide", "tall"),
+    [
+        ("center", 125, 200),
+        ("top", 125, 0),
+        ("bottom", 125, 400),
+        ("left", 0, 200),
+        ("right", 250, 200),
+        ("top_left", 0, 0),
+        ("top_right", 250, 0),
+        ("bottom_left", 0, 400),
+        ("bottom_right", 250, 400),
+    ],
+)
+def test_align(value: str, wide: int, tall: int) -> None:
+    options = {"ruffle_align": value, "ruffle_aspect_ratio": "display", "ruffle_resolution": "1"}
+    with ScreenSession(BOX, options=options) as session:
+        session.display = (1600, 800)
+        session.run()
+        assert session.size == (800, 400)
+        assert session.box == (110 + wide, 80, 440 + wide, 320)
+
+        session.display = (1100, 1600)
+        session.run()
+        assert session.size == (550, 800)
+        assert session.box == (110, 80 + tall, 440, 320 + tall)
+
+
+@pytest.mark.parametrize(
+    ("option", "member", "choice", "overrides"),
+    [
+        (
+            "ruffle_scale_mode",
+            "Stage.scaleMode",
+            "noBorder",
+            {"exact_fit": "exactFit", "show_all": "showAll"},
+        ),
+        ("ruffle_align", "Stage.align", "L", {"right": "R", "top": "T"}),
+    ],
+)
+def test_overrides_the_movies_choice(
+    option: str, member: str, choice: str, overrides: dict[str, str]
+) -> None:
+    choose = assign(member, constant(choice))
+    # The movie chooses again in every frame, which must not undo an override.
+    movie = blank_movie(
+        tags=script(
+            choose,
+            assign("_root.onEnterFrame", function(trace(get(member)), choose)),
+        )
+    )
+    with RuffleSession(movie) as session:
+        session.run()
+        for value in ("movie", *overrides, "movie"):
+            session.options.variables[option] = value
+            session.run()
+            session.run()
+
+        expected = (choice, *overrides.values(), choice)
+        assert session.traces == [name for name in expected for _ in range(2)]
+
+        # A movie that starts with the option set can't choose at all.
+        session.options.variables[option] = next(iter(overrides))
+        session.reset()
+        session.run()
+        session.run()
+
+        assert session.traces[-1] == next(iter(overrides.values()))

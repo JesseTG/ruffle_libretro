@@ -98,7 +98,7 @@ pub fn core_options() -> CoreOptions {
         CoreOptionDefinition::new("ruffle_aspect_ratio", "Video > Aspect Ratio", "movie")
             .with_categorized_description("Aspect Ratio")
             .with_info(
-                "The shape of the area that the movie plays in. Display is the same as Movie if the frontend can't tell the display's size.",
+                "The shape of the area that the movie plays in. If it isn't the movie's own, Scale Mode, Alignment, and Letterbox decide how the movie fills it. Display is the same as Movie if the frontend can't tell the display's size.",
             )
             .with_category("video_settings")
             .with_values([
@@ -108,6 +108,39 @@ pub fn core_options() -> CoreOptions {
                 CoreOptionValue::new("16:10"),
                 CoreOptionValue::new("16:9"),
                 CoreOptionValue::new("21:9"),
+            ]),
+        // The other values are the names that `StageScaleMode` parses.
+        CoreOptionDefinition::new("ruffle_scale_mode", "Video > Scale Mode", "movie")
+            .with_categorized_description("Scale Mode")
+            .with_info(
+                "How the movie fills an area that doesn't have its shape. Show All leaves room around it, No Border cuts off what doesn't fit, Exact Fit stretches it, and No Scale keeps its size. Some movies count on their own choice, so leave it to them if unsure.",
+            )
+            .with_category("video_settings")
+            .with_values([
+                labeled("movie", "Movie's Choice"),
+                labeled("show_all", "Show All"),
+                labeled("no_border", "No Border"),
+                labeled("exact_fit", "Exact Fit"),
+                labeled("no_scale", "No Scale"),
+            ]),
+        // The other values are the names that `StageAlign` parses.
+        CoreOptionDefinition::new("ruffle_align", "Video > Alignment", "movie")
+            .with_categorized_description("Alignment")
+            .with_info(
+                "Where the movie goes in an area that doesn't have its shape. Letterbox only affects centered movies.",
+            )
+            .with_category("video_settings")
+            .with_values([
+                labeled("movie", "Movie's Choice"),
+                labeled("center", "Center"),
+                labeled("top", "Top"),
+                labeled("bottom", "Bottom"),
+                labeled("left", "Left"),
+                labeled("right", "Right"),
+                labeled("top_left", "Top Left"),
+                labeled("top_right", "Top Right"),
+                labeled("bottom_left", "Bottom Left"),
+                labeled("bottom_right", "Bottom Right"),
             ]),
         CoreOptionDefinition::new("ruffle_letterbox", "Video > Letterbox", "fullscreen")
             .with_categorized_description("Letterbox")

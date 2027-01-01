@@ -1,12 +1,16 @@
 use crate::options::{AspectRatio, FileAccessPolicy, Resolution, WebBrowserAccess};
 use ruffle_core::config::Letterbox;
-use ruffle_core::{LoadBehavior, PlayerRuntime};
+use ruffle_core::{LoadBehavior, PlayerRuntime, StageAlign, StageScaleMode};
 use ruffle_render::quality::StageQuality;
 use std::time::Duration;
 
 pub struct Config {
     pub(crate) resolution: Resolution,
     pub(crate) aspect_ratio: AspectRatio,
+    /// `None` leaves it to the movie.
+    pub(crate) scale_mode: Option<StageScaleMode>,
+    /// `None` leaves it to the movie.
+    pub(crate) align: Option<StageAlign>,
     pub(crate) letterbox: Letterbox,
     pub(crate) max_execution_duration: Duration,
     pub(crate) load_behavior: LoadBehavior,
@@ -25,6 +29,8 @@ impl Config {
         Self {
             resolution: defaults::RESOLUTION,
             aspect_ratio: defaults::ASPECT_RATIO,
+            scale_mode: None,
+            align: None,
             letterbox: defaults::LETTERBOX,
             max_execution_duration: defaults::MAX_EXECUTION_DURATION,
             load_behavior: defaults::LOAD_BEHAVIOR,

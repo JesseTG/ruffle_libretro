@@ -32,6 +32,7 @@ def test_definitions() -> None:
     options = {key: (o.category_key, o.default_value) for key, o in definitions().items()}
 
     assert options == {
+        b"ruffle_align": (b"video_settings", b"movie"),
         b"ruffle_aspect_ratio": (b"video_settings", b"movie"),
         b"ruffle_audio_sample_rate": (b"audio_settings", b"44100"),
         b"ruffle_context_menu": (b"content_settings", b"enabled"),
@@ -44,6 +45,7 @@ def test_definitions() -> None:
         b"ruffle_quality": (b"video_settings", b"high"),
         b"ruffle_renderer": (b"video_settings", b"auto"),
         b"ruffle_resolution": (b"video_settings", b"display"),
+        b"ruffle_scale_mode": (b"video_settings", b"movie"),
         b"ruffle_spoofed_url": (b"content_settings", b"none"),
         b"ruffle_web_browser_access": (b"content_settings", b"off"),
     }

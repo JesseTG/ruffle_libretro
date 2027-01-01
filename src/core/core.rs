@@ -26,7 +26,7 @@ use ruffle_core::backend::storage::MemoryStorageBackend;
 use ruffle_core::config::Letterbox;
 use ruffle_core::events::{LogicalKey, MouseButton, NamedKey};
 use ruffle_core::tag_utils::SwfMovieData;
-use ruffle_core::{FloatDuration, LoadBehavior, Player, PlayerBuilder, PlayerEvent};
+use ruffle_core::{FloatDuration, LoadBehavior, Player, PlayerBuilder, PlayerEvent, StageAlign, StageScaleMode};
 use ruffle_render::backend::ViewportDimensions;
 use ruffle_video_software::backend::SoftwareVideoBackend;
 use thiserror::Error as ThisError;
@@ -455,6 +455,11 @@ impl Ruffle {
             .with_tick_mode(TickMode::ConstantRate)
             .with_fullscreen(true)
             // .with_timer_clock(Ticks) Uncomment this next time we update the pinned Ruffle
+            .with_scale_mode(
+                self.config.scale_mode.unwrap_or_default(),
+                self.config.scale_mode.is_some(),
+            )
+            .with_align(self.config.align.unwrap_or_default(), self.config.align.is_some())
             .with_letterbox(self.config.letterbox)
             .with_max_execution_duration(self.config.max_execution_duration)
             .with_quality(self.config.quality)
@@ -497,6 +502,13 @@ impl Ruffle {
             .get_variable("ruffle_aspect_ratio")
             .and_then(|s| s.parse().ok())
             .unwrap_or(defaults::ASPECT_RATIO);
+
+        // "movie" doesn't parse, and leaves these to the movie.
+        let old_scale_mode = self.config.scale_mode;
+        self.config.scale_mode = env.get_variable("ruffle_scale_mode").and_then(|s| s.parse().ok());
+
+        let old_align = self.config.align;
+        self.config.align = env.get_variable("ruffle_align").and_then(|s| s.parse().ok());
 
         self.config.letterbox = match env.get_variable("ruffle_letterbox").as_deref() {
             Some("off") => Letterbox::Off,
@@ -565,9 +577,29 @@ impl Ruffle {
             player.set_letterbox(self.config.letterbox); // TODO: What if old letterbox == new letterbox?
             player.set_max_execution_duration(self.config.max_execution_duration);
 
-            // The movie can change this too, so only a new value of the option overrides it.
+            // The movie can change these too, so only a new value of the option overrides it.
             if self.config.quality != old_quality {
                 player.set_quality(self.config.quality);
+            }
+
+            if self.config.scale_mode != old_scale_mode {
+                if old_scale_mode.is_none() {
+                    self.movie_scale_mode = player.scale_mode();
+                }
+                player.set_scale_mode(self.config.scale_mode.unwrap_or(self.movie_scale_mode));
+                player.set_forced_scale_mode(self.config.scale_mode.is_some());
+            }
+
+            if self.config.align != old_align {
+                player.mutate_with_update_context(|context| {
+                    let stage = context.stage;
+                    if old_align.is_none() {
+                        self.movie_align = stage.align();
+                    }
+                    stage.set_forced_align(false); // Or the next line would do nothing.
+                    stage.set_align(context, self.config.align.unwrap_or(self.movie_align));
+                    stage.set_forced_align(self.config.align.is_some());
+                });
             }
         }
     }
@@ -691,6 +723,8 @@ impl Ruffle {
         match renderer {
             Ok(renderer) => {
                 self.player = Active(builder.with_audio(audio).with_renderer(renderer).build());
+                self.movie_scale_mode = StageScaleMode::default();
+                self.movie_align = StageAlign::default();
                 info!(
                     "Initialized render backend and finalized player, drawing at {:?} (display: {:?})",
                     self.viewport.pixels, self.display
