@@ -60,7 +60,7 @@ impl GlContext {
             gl.get_parameter_string(glow::RENDERER)
         });
 
-        let descriptors = create_descriptors(runtime).inspect_err(|_| reset_state(&gl))?;
+        let descriptors = create_descriptors(runtime, &gl).inspect_err(|_| reset_state(&gl))?;
         // Opening the device bound it.
         let vertex_array = unsafe { gl.get_parameter_vertex_array(glow::VERTEX_ARRAY_BINDING) };
 
@@ -198,11 +198,12 @@ impl GlFramebuffer {
 }
 
 /// Mirrors `create_descriptors` in the Vulkan renderer.
-fn create_descriptors(runtime: &Runtime<'_>) -> Result<Descriptors, Box<dyn Error>> {
+fn create_descriptors(runtime: &Runtime<'_>, gl: &glow::Context) -> Result<Descriptors, Box<dyn Error>> {
     #[cfg(feature = "profiler")]
     profiling::scope!("opengl::create_descriptors");
     let loader = |name: &str| runtime.hw_proc_address(name).unwrap_or(ptr::null());
     let adapter = unsafe { gles::Adapter::new_external(loader, Default::default()) };
+    discard_errors(gl); // wgpu asks for a limit that Apple's OpenGL doesn't have.
     let adapter = adapter.ok_or(OpenGlError::UnsupportedContext)?;
 
     let (limits, features) = required_limits(&adapter.capabilities.limits, adapter.features);
@@ -249,6 +250,17 @@ fn check_version(version: &glow::Version, extensions: &HashSet<String>) -> Resul
 fn describe(version: &glow::Version) -> String {
     let api = if version.is_embedded { "OpenGL ES" } else { "OpenGL" };
     format!("{api} {}.{}", version.major, version.minor)
+}
+
+/// Or the frontend would find them.
+fn discard_errors(gl: &glow::Context) {
+    /// A lost context may never run out of them.
+    const MAX_ERRORS: usize = 16;
+
+    let errors = (0..MAX_ERRORS).map(|_| unsafe { gl.get_error() });
+    for error in errors.take_while(|&error| error != glow::NO_ERROR) {
+        debug!("Discarded OpenGL error {error:#06x}");
+    }
 }
 
 fn reset_state(gl: &glow::Context) {
