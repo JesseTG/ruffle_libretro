@@ -33,10 +33,11 @@ pub struct RetroRenderBackend {
 }
 
 impl RetroRenderBackend {
-    pub fn new(context: Rc<RenderContext>) -> Result<Self, Box<dyn Error>> {
+    /// `size` is the picture's, in pixels.
+    pub fn new(context: Rc<RenderContext>, size: (u32, u32)) -> Result<Self, Box<dyn Error>> {
         #[cfg(feature = "profiler")]
         profiling::scope!("RetroRenderBackend::new");
-        let target = RetroTarget::new(&context);
+        let target = RetroTarget::new(&context, size)?;
         let backend = WgpuRenderBackend::new(context.descriptors().clone(), target)?;
 
         Ok(Self { backend, context })

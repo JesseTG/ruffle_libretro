@@ -644,10 +644,6 @@ impl Ruffle {
     fn create_render_context(&self, runtime: &mut Runtime<'_>) -> Result<Rc<RenderContext>, Box<dyn Error>> {
         #[cfg(feature = "profiler")]
         profiling::scope!("Ruffle::create_render_context");
-        let av_info = &self
-            .av_info
-            .expect("av_info should've been initialized in on_load_game");
-
         let context_type = runtime
             .hw_context_type()
             .ok_or("The frontend reset a hardware context that the core never asked for")?;
@@ -655,11 +651,11 @@ impl Ruffle {
         match context_type {
             HwContextType::Vulkan => {
                 let render_interface = get_hw_render_interface_vulkan(&mut runtime.environment())?;
-                let context = VulkanContext::new(&av_info.geometry, &render_interface)?;
+                let context = VulkanContext::new(&render_interface)?;
                 Ok(Rc::new(RenderContext::Vulkan(context)))
             }
             opengl if opengl.is_opengl_family() => {
-                let context = GlContext::new(&av_info.geometry, runtime)?;
+                let context = GlContext::new(runtime)?;
                 Ok(Rc::new(RenderContext::OpenGl(context)))
             }
             other => Err(UnsupportedHardwareContext(other))?,
@@ -677,7 +673,8 @@ impl Ruffle {
 
         // We take ownership of the builder, then throw it out after the player is built
         let builder = builder.take();
-        let renderer = RetroRenderBackend::new(context.clone());
+        let size = (av_info.geometry.base_width, av_info.geometry.base_height);
+        let renderer = RetroRenderBackend::new(context.clone(), size);
         // Not the core option, because the frontend may have turned that down.
         let audio = RetroAudioBackend::new(2, av_info.timing.sample_rate as u32);
 

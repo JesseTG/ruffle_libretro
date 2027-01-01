@@ -1,6 +1,7 @@
 //! What Ruffle draws on.
 
 use std::cell::RefCell;
+use std::error::Error;
 use std::fmt::Debug;
 use std::iter;
 use std::rc::Rc;
@@ -25,7 +26,7 @@ pub struct RetroTarget {
 
 #[derive(Debug)]
 pub enum Surface {
-    /// The players before and after this one draw on it too.
+    /// Outlives the player if the frontend still shows it.
     Vulkan(Rc<RetroImage>),
     OpenGl(GlFramebuffer),
 }
@@ -44,16 +45,20 @@ impl RenderTargetFrame for RetroTargetFrame {
 }
 
 impl RetroTarget {
-    pub fn new(context: &RenderContext) -> Self {
+    pub fn new(context: &RenderContext, size: (u32, u32)) -> Result<Self, Box<dyn Error>> {
         #[cfg(feature = "profiler")]
         profiling::scope!("RetroTarget::new");
+        let device = &context.descriptors().device;
         let surface = match context {
-            RenderContext::Vulkan(context) => Surface::Vulkan(context.image.clone()),
-            RenderContext::OpenGl(context) => Surface::OpenGl(GlFramebuffer::new(context)),
+            RenderContext::Vulkan(_) => {
+                let image = RetroImage::new(device, size, wgpu::TextureFormat::Rgba8Unorm)?;
+                Surface::Vulkan(Rc::new(image))
+            }
+            RenderContext::OpenGl(context) => Surface::OpenGl(GlFramebuffer::new(context, size)),
         };
-        let ui = RefCell::new(UiPainter::new(&context.descriptors().device, surface.format()));
+        let ui = RefCell::new(UiPainter::new(device, surface.format()));
 
-        Self { surface, ui }
+        Ok(Self { surface, ui })
     }
 
     /// Sets the UI that goes over the frames from the next submission on.
@@ -89,8 +94,7 @@ impl RenderTarget for RetroTarget {
         #[cfg(feature = "profiler")]
         profiling::scope!("RetroTarget::resize");
         if (width, height) == self.surface.size() {
-            // Every new player sets its size, while the frontend may still show the last one's frame.
-            return;
+            return; // Such as when Ruffle has just built the player.
         }
 
         let format = self.format();
@@ -140,21 +144,28 @@ impl RenderTarget for RetroTarget {
         let size = [self.width(), self.height()];
         let ui_commands = ui.paint(device, queue, &mut encoder, frame.view(), size);
 
-        match &self.surface {
-            // Leaves the image in the layout that the frontend samples it in.
-            Surface::Vulkan(image) => encoder.transition_resources(
-                iter::empty(),
-                iter::once(wgpu::TextureTransition {
-                    texture: image.texture(),
-                    selector: None,
-                    state: wgpu::TextureUses::RESOURCE,
-                }),
-            ),
-            Surface::OpenGl(_) => {}
-        }
+        let clear_commands = match &self.surface {
+            Surface::Vulkan(image) => {
+                // Leaves the image in the layout that the frontend samples it in.
+                encoder.transition_resources(
+                    iter::empty(),
+                    iter::once(wgpu::TextureTransition {
+                        texture: image.texture(),
+                        selector: None,
+                        state: wgpu::TextureUses::RESOURCE,
+                    }),
+                );
+                None
+            }
+            Surface::OpenGl(framebuffer) => framebuffer.clear_last_picture(),
+        };
 
         // One submission, so that the frontend's video thread can't draw between the steps.
-        let commands = command_buffers.into_iter().chain(ui_commands).chain([encoder.finish()]);
+        let commands = clear_commands
+            .into_iter()
+            .chain(command_buffers)
+            .chain(ui_commands)
+            .chain([encoder.finish()]);
         let index = queue.submit(commands);
         ui.free_textures();
         index

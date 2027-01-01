@@ -3,15 +3,16 @@
 //! wgpu takes itself for the only user of a context, but the frontend may draw with this one too.
 //! So [`GlContext::enter`] and [`GlContext::leave`] go around everything that uses wgpu.
 
-use std::cell::Cell;
-use std::collections::HashSet;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::num::NonZeroU32;
 use std::ptr;
+use std::rc::Rc;
 use std::sync::Arc;
 
+use libretro::Runtime;
 use libretro::glow::{self, HasContext, NativeFramebuffer, NativeVertexArray};
-use libretro::{GameGeometry, Runtime};
 use log::{debug, info};
 use ruffle_render_wgpu::descriptors::Descriptors;
 use thiserror::Error as ThisError;
@@ -33,11 +34,13 @@ pub enum OpenGlError {
     UnsupportedContext,
 }
 
+/// The size of the last picture in each of the frontend's framebuffers, whichever player drew it.
+type Pictures = Rc<RefCell<HashMap<Option<NativeFramebuffer>, (u32, u32)>>>;
+
 /// The frontend's OpenGL context, and what wgpu made in it.
 pub struct GlContext {
     pub(super) descriptors: Arc<Descriptors>,
-    /// The size of the picture. The frontend's framebuffer may be larger.
-    pub(super) size: (u32, u32),
+    pictures: Pictures,
     /// For the state that wgpu shares with the frontend unknowingly.
     ///
     /// In a box, as it holds the address of every OpenGL function.
@@ -48,7 +51,7 @@ pub struct GlContext {
 
 impl GlContext {
     /// Only works in `hw_context_reset`.
-    pub fn new(geometry: &GameGeometry, runtime: &Runtime<'_>) -> Result<Self, Box<dyn Error>> {
+    pub fn new(runtime: &Runtime<'_>) -> Result<Self, Box<dyn Error>> {
         #[cfg(feature = "profiler")]
         profiling::scope!("GlContext::new");
         let gl = runtime.create_glow_context().map_err(OpenGlError::FailedToLoad)?;
@@ -63,7 +66,7 @@ impl GlContext {
 
         Ok(Self {
             descriptors: Arc::new(descriptors),
-            size: (geometry.base_width, geometry.base_height),
+            pictures: Pictures::default(),
             gl: Box::new(gl),
             vertex_array,
         })
@@ -98,21 +101,24 @@ impl Drop for GlContext {
 #[derive(Debug)]
 pub struct GlFramebuffer {
     device: wgpu::Device,
+    /// The picture's size. The framebuffer may be larger.
     size: (u32, u32),
     /// Differs from frame to frame in some frontends. `None` is the default framebuffer, which OpenGL calls 0.
     ///
     /// In a cell, as Ruffle's backend doesn't lend its target out as `&mut`.
     name: Cell<Option<NativeFramebuffer>>,
+    pictures: Pictures,
 }
 
 impl GlFramebuffer {
     pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-    pub fn new(context: &GlContext) -> Self {
+    pub fn new(context: &GlContext, size: (u32, u32)) -> Self {
         Self {
             device: context.descriptors.device.clone(),
-            size: context.size,
+            size,
             name: Cell::new(None),
+            pictures: context.pictures.clone(),
         }
     }
 
@@ -128,10 +134,42 @@ impl GlFramebuffer {
         self.name.set(NonZeroU32::new(name).map(NativeFramebuffer));
     }
 
-    /// Wraps the framebuffer for wgpu. This calls no OpenGL, so there's no need to keep the texture.
+    /// Returns what blanks the last picture, if the next one doesn't cover it. Comes before the next one is drawn.
     ///
+    /// A frontend that smooths the picture would blend what's next to it into its edges.
+    pub fn clear_last_picture(&self) -> Option<wgpu::CommandBuffer> {
+        let last_size = self.pictures.borrow_mut().insert(self.name.get(), self.size)?;
+        if last_size.0 <= self.size.0 && last_size.1 <= self.size.1 {
+            return None;
+        }
+
+        let view = self.corner(last_size).create_view(&Default::default());
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Clear the last picture"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        Some(encoder.finish())
+    }
+
+    /// Wraps the part of the framebuffer that the picture goes in, for wgpu.
+    ///
+    /// This calls no OpenGL, so there's no need to keep the texture.
     /// wgpu only takes it as a render pass's one color attachment, without a depth buffer.
     pub fn texture(&self) -> wgpu::Texture {
+        self.corner(self.size)
+    }
+
+    fn corner(&self, (width, height): (u32, u32)) -> wgpu::Texture {
         let mut texture = gles::Texture::default_framebuffer(Self::FORMAT);
         if let Some(inner) = self.name.get() {
             texture.inner = TextureInner::ExternalNativeFramebuffer { inner };
@@ -140,8 +178,8 @@ impl GlFramebuffer {
         let desc = wgpu::TextureDescriptor {
             label: Some("The frontend's framebuffer"),
             size: wgpu::Extent3d {
-                width: self.size.0,
-                height: self.size.1,
+                width,
+                height,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
