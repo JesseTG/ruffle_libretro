@@ -170,19 +170,19 @@ wheels = [
 
 [[package]]
 name = "libretro-py"
-version = "0.15.0"
+version = "0.18.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "typing-extensions", marker = "python_full_version < '3.13'" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/12/f5/418a47d6cc926cd14ab7266bc67ad3da8ca719bb67ec2b17a114bda9b10e/libretro_py-0.15.0-py3-none-any.whl", hash = "sha256:65b2219f98755e0f2a38fc500385316ecb70ea1d6b5dfb15f03230bb25158b20", size = 350532, upload-time = "2026-12-23T23:40:09.812Z" },
-    { url = "https://files.pythonhosted.org/packages/2f/fc/881fce9ea8c47722e57bb454cbf19e2d8eed92a19ce98d9ea65c35c3f218/libretro_py-0.15.0-py3-none-macosx_10_15_x86_64.whl", hash = "sha256:2b56991cb8dc6b38247b8980b54f860045a07fdbc4c2c96d08711b1ffff70bc8", size = 558888, upload-time = "2026-12-23T23:40:11.598Z" },
-    { url = "https://files.pythonhosted.org/packages/5a/51/a9f5efa01d1be82bd9e10281f5cb566e93a83d0fe7003cf401ea8d67513e/libretro_py-0.15.0-py3-none-macosx_11_0_arm64.whl", hash = "sha256:8a45dc9d9959ec99a01a80d7cb364c201c06248494dcfcc0a081dc5ac920ad82", size = 574907, upload-time = "2026-12-23T23:40:13.083Z" },
-    { url = "https://files.pythonhosted.org/packages/98/a7/7e65232035a5163bf76b6d9c451044ffd1181252e89f71a29ff55af827c7/libretro_py-0.15.0-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:b82680566a260ca4a64977a31326b6fd1418cfac3b42ae3c5e1078b40b8794fa", size = 892306, upload-time = "2026-12-23T23:40:14.336Z" },
-    { url = "https://files.pythonhosted.org/packages/0e/73/3d582c1c870da50d894f65c91e24dea023b4b4e08782b84218bfdddc5f89/libretro_py-0.15.0-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:b57c74b302820eeb4d0d823d141666dbb821d48e4ccda93bc36709815fbab067", size = 899243, upload-time = "2026-12-23T23:40:15.746Z" },
-    { url = "https://files.pythonhosted.org/packages/0d/82/e00e4bd2154eb11ebb9febed948375f0828a21b82610ec1ca506304446a1/libretro_py-0.15.0-py3-none-win_amd64.whl", hash = "sha256:471b035c9fa0df1301c55aa8fb1cfcb6724b325763022d0ed6484794558bee46", size = 903779, upload-time = "2026-12-23T23:40:17.087Z" },
-    { url = "https://files.pythonhosted.org/packages/e9/d6/6aaa40b3aa89861139dcb28ae2701ef065dcd9c1462b53e7f8688a37aefb/libretro_py-0.15.0-py3-none-win_arm64.whl", hash = "sha256:86654077b093116811b9112e3d41a16743de4a64793dc1e186198b0009fca05b", size = 794224, upload-time = "2026-12-23T23:40:18.353Z" },
+    { url = "https://files.pythonhosted.org/packages/d1/56/3c453036d22e3f2b00b9c198e42922534f3abdee3b2ca1d811df983755d4/libretro_py-0.18.1-py3-none-any.whl", hash = "sha256:44f048d267a43c1a66e4d755e9b6ccaea30b7442aba3c34e2ad68e34a8b8efc9", size = 363431, upload-time = "2026-12-31T23:27:16.263Z" },
+    { url = "https://files.pythonhosted.org/packages/29/0d/f1c1aaff15e6150265594411db6e5bbeef9e76cceaaf7a9fa41cbb41faa1/libretro_py-0.18.1-py3-none-macosx_10_15_x86_64.whl", hash = "sha256:12c93753ccd46b9ca61efda84009ab60bbdc85e66841c9465e3256d95d8e324d", size = 577179, upload-time = "2026-12-31T23:27:17.749Z" },
+    { url = "https://files.pythonhosted.org/packages/f7/84/17bd006b78f17e07c303b9cee9414f60b513e28f70c874485afa5c53a49c/libretro_py-0.18.1-py3-none-macosx_11_0_arm64.whl", hash = "sha256:b9766760c532ef4c0dbbabe38f8a4830f35cb7d4f9f5b21527ed41bfb3988ffb", size = 593833, upload-time = "2026-12-31T23:27:19.088Z" },
+    { url = "https://files.pythonhosted.org/packages/ce/1a/7f877343f58016c04105b7e9ae6ae9a70628b831d9dec93d0bde87545622/libretro_py-0.18.1-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:c9ce8c078c5fc671333eb625425e6b61a0f7b1f6709797a69bade67be0418dc2", size = 913832, upload-time = "2026-12-31T23:27:20.347Z" },
+    { url = "https://files.pythonhosted.org/packages/93/1e/5ec10b59bacdeb8cf628bcd902c36a75cf1859e3de6b0a9ab39743ad3816/libretro_py-0.18.1-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:40d1b04e03f51e7fbbd1da160d35e0c513bd943a5f171bb38cdd3a3d6ab41c7f", size = 919543, upload-time = "2026-12-31T23:27:21.861Z" },
+    { url = "https://files.pythonhosted.org/packages/1f/ed/041d526350c2d04961fcf631fd247af75665cf30e5c80b3fde2d70e747ff/libretro_py-0.18.1-py3-none-win_amd64.whl", hash = "sha256:e237bcf6507948118b8a835a6ec26d29e86ea79279f90d62f1cfccfa22abae74", size = 930120, upload-time = "2026-12-31T23:27:23.213Z" },
+    { url = "https://files.pythonhosted.org/packages/f5/6f/4e798687700a44a907c3d389626885cdc38a775cbd9411a418353bbc8c50/libretro_py-0.18.1-py3-none-win_arm64.whl", hash = "sha256:f58e190e5344578e497a229f6ea2163d8264ad096c66253588d6862ed64843d9", size = 815978, upload-time = "2026-12-31T23:27:24.454Z" },
 ]
 
 [package.optional-dependencies]
@@ -516,7 +516,7 @@ lint = [
 
 [package.metadata]
 requires-dist = [
-    { name = "libretro-py", extras = ["opengl", "vulkan"], specifier = ">=0.15.0" },
+    { name = "libretro-py", extras = ["opengl", "vulkan"], specifier = ">=0.18.0" },
     { name = "numpy", specifier = ">=2" },
     { name = "pillow", specifier = ">=12" },
     { name = "pytest", specifier = ">=9" },

@@ -3,8 +3,8 @@ name = "ruffle-libretro-tests"
 version = "0"
 requires-python = ">=3.12"
 dependencies = [
-    # 0.15.0 is the first version that formats the core's log messages.
-    "libretro.py[opengl,vulkan] >= 0.15.0",
+    # 0.18.0 is the first version that tells the core about the display.
+    "libretro.py[opengl,vulkan] >= 0.18.0",
     "numpy >= 2",
     "pillow >= 12",
     # 9.0 added faulthandler_exit_on_timeout.
