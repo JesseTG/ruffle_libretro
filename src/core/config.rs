@@ -1,10 +1,12 @@
-use crate::options::{FileAccessPolicy, WebBrowserAccess};
+use crate::options::{AspectRatio, FileAccessPolicy, Resolution, WebBrowserAccess};
 use ruffle_core::config::Letterbox;
 use ruffle_core::{LoadBehavior, PlayerRuntime};
 use ruffle_render::quality::StageQuality;
 use std::time::Duration;
 
 pub struct Config {
+    pub(crate) resolution: Resolution,
+    pub(crate) aspect_ratio: AspectRatio,
     pub(crate) letterbox: Letterbox,
     pub(crate) max_execution_duration: Duration,
     pub(crate) load_behavior: LoadBehavior,
@@ -21,6 +23,8 @@ pub struct Config {
 impl Config {
     pub fn new() -> Self {
         Self {
+            resolution: defaults::RESOLUTION,
+            aspect_ratio: defaults::ASPECT_RATIO,
             letterbox: defaults::LETTERBOX,
             max_execution_duration: defaults::MAX_EXECUTION_DURATION,
             load_behavior: defaults::LOAD_BEHAVIOR,
@@ -37,12 +41,14 @@ impl Config {
 }
 
 pub mod defaults {
-    use crate::options::{FileAccessPolicy, Renderer, WebBrowserAccess};
+    use crate::options::{AspectRatio, FileAccessPolicy, Renderer, Resolution, WebBrowserAccess};
     use ruffle_core::config::Letterbox;
     use ruffle_core::{LoadBehavior, PlayerRuntime};
     use ruffle_render::quality::StageQuality;
     use std::time::Duration;
 
+    pub const RESOLUTION: Resolution = Resolution::Display;
+    pub const ASPECT_RATIO: AspectRatio = AspectRatio::Movie;
     pub const LETTERBOX: Letterbox = Letterbox::Fullscreen;
     pub const MAX_EXECUTION_DURATION: Duration = Duration::from_secs(15);
     pub const QUALITY: StageQuality = StageQuality::High;

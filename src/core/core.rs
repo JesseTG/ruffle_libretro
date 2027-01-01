@@ -8,11 +8,11 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Once, PoisonError};
 use std::time::Duration;
 
-use euclid::Vector2D;
+use euclid::{Vector2D, size2};
 use libretro::{
-    Core, CoreEventConfig, Environment, ExtendedMessage, FrameTime, GameGeometry, GameInfo, HwContextType,
-    KeyboardEvent, LogLevel, MessageTarget, PixelFormat, Runtime, SystemAvInfo, SystemAvInfoResponse, SystemInfo,
-    SystemTiming, VfsInterfaceVersion,
+    Core, CoreEventConfig, Environment, ExtendedMessage, FrameTime, GameInfo, HwContextType, KeyboardEvent, LogLevel,
+    MessageTarget, PixelFormat, Runtime, SystemAvInfo, SystemAvInfoResponse, SystemInfo, SystemTiming,
+    VfsInterfaceVersion,
 };
 use log::{debug, error, info, warn};
 
@@ -44,6 +44,7 @@ use crate::backend::storage::{RetroVfsStorageBackend, StorageError};
 use crate::backend::ui::{Closed, RetroUiBackend, UiMessage};
 use crate::core::config::defaults;
 use crate::core::state::PlayerState::*;
+use crate::core::viewport::{Display, MAX_SIDE, Viewport};
 use crate::core::{Ruffle, input};
 use crate::options::{self, FileAccessPolicy, Renderer, WebBrowserAccess};
 use crate::{built_info, util};
@@ -218,12 +219,8 @@ impl Core for Ruffle {
                 runtime.environment().shutdown();
                 return;
             };
-            let geometry = self
-                .av_info
-                .as_ref()
-                .expect("av_info should've been initialized")
-                .geometry;
-            self.handle_input(&mut player, &geometry, runtime);
+            self.update_viewport(&mut player, runtime);
+            self.handle_input(&mut player, runtime);
 
             {
                 #[cfg(feature = "profiler")]
@@ -235,22 +232,23 @@ impl Core for Ruffle {
 
             // The frontend's time can be negative, but egui's can't.
             let frame_time = Duration::from_micros(delta.try_into().unwrap_or(0));
-            Self::render_graphics(&mut player, frame_time, &geometry, runtime);
+            self.render_graphics(&mut player, frame_time, runtime);
             self.finish_menu(&mut player, &mut runtime.environment());
 
             drop(render_guard);
             {
                 #[cfg(feature = "profiler")]
                 profiling::scope!("retro_video_refresh_t");
-                runtime.video_refresh_hw(geometry.max_width, geometry.max_height, 0);
+                self.last_picture = self.viewport.pixels;
+                runtime.video_refresh_hw(self.last_picture.width, self.last_picture.height, 0);
             }
 
             self.send_audio(&mut player, runtime);
 
             // TODO: React to changed settings
-        } else if must_wait && let Some(SystemAvInfo { geometry, .. }) = self.av_info {
+        } else if must_wait {
             drop(render_guard);
-            runtime.video_refresh_dupe(geometry.max_width, geometry.max_height);
+            runtime.video_refresh_dupe(self.last_picture.width, self.last_picture.height);
         }
 
         self.send_ui_messages(&mut runtime.environment());
@@ -324,6 +322,9 @@ impl Core for Ruffle {
                     Ok(context) => {
                         let _render_guard = context.enter();
                         self.render_context = Some(context);
+                        // The frontend may only know the display by now, and the GPU has its own limit.
+                        self.display = Display::ask(&mut runtime.environment());
+                        self.viewport = self.fit_viewport();
                         self.finalize_player();
                     }
                     Err(error) => {
@@ -413,16 +414,13 @@ impl Ruffle {
             .ok()
             .ok_or(CoreError::FailedToLoadSwf)?;
 
-        let dimensions = viewport_dimensions(&movie);
+        self.movie = Some(movie.clone());
+        self.display = Display::ask(env);
+        self.viewport = self.fit_viewport();
+        self.last_picture = self.viewport.pixels;
 
         self.av_info = Some(SystemAvInfo {
-            geometry: GameGeometry {
-                base_width: dimensions.width,
-                base_height: dimensions.height,
-                max_width: dimensions.width,
-                max_height: dimensions.height,
-                aspect_ratio: (dimensions.width as f32) / (dimensions.height as f32),
-            },
+            geometry: self.viewport.geometry(),
             timing: SystemTiming {
                 fps: f64::from(movie.frame_rate()),
                 sample_rate: self.config.sample_rate as f64,
@@ -435,8 +433,7 @@ impl Ruffle {
         // Renderer not initialized here, because we can't do so
         // until the frontend calls on_hw_context_reset
 
-        self.player = Pending(self.player_builder(movie.clone(), env)?.into());
-        self.movie = Some(movie);
+        self.player = Pending(self.player_builder(movie, env)?.into());
 
         Ok(())
     }
@@ -444,7 +441,6 @@ impl Ruffle {
     /// Sets up a player with the current core options and the frontend's language.
     /// `finalize_player` adds what depends on the frontend's audio and video.
     fn player_builder(&self, movie: SwfMovieData, env: &mut Environment<'_>) -> anyhow::Result<PlayerBuilder> {
-        let dimensions = viewport_dimensions(&movie);
         let language = util::language::to_language_identifier(env.language().unwrap_or_default());
 
         let builder = PlayerBuilder::new()
@@ -462,7 +458,6 @@ impl Ruffle {
             .with_letterbox(self.config.letterbox)
             .with_max_execution_duration(self.config.max_execution_duration)
             .with_quality(self.config.quality)
-            .with_viewport_dimensions(dimensions.width, dimensions.height, dimensions.scale_factor)
             .with_load_behavior(self.config.load_behavior)
             .with_spoofed_url(self.config.spoofed_url.clone())
             .with_player_version(Some(self.config.player_version))
@@ -493,6 +488,16 @@ impl Ruffle {
     fn update_options(&mut self, env: &mut Environment<'_>) {
         #[cfg(feature = "profiler")]
         profiling::scope!("Ruffle::on_options_changed");
+        self.config.resolution = env
+            .get_variable("ruffle_resolution")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(defaults::RESOLUTION);
+
+        self.config.aspect_ratio = env
+            .get_variable("ruffle_aspect_ratio")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(defaults::ASPECT_RATIO);
+
         self.config.letterbox = match env.get_variable("ruffle_letterbox").as_deref() {
             Some("off") => Letterbox::Off,
             Some("fullscreen") => Letterbox::Fullscreen,
@@ -620,21 +625,23 @@ impl Ruffle {
             }
         };
 
-        let new_av_info = SystemAvInfo {
-            timing: SystemTiming {
-                sample_rate: self.config.sample_rate as f64,
-                ..av_info.timing
-            },
-            ..av_info
+        self.display = Display::ask(&mut runtime.environment());
+        self.viewport = self.fit_viewport();
+
+        let timing = SystemTiming {
+            sample_rate: self.config.sample_rate as f64,
+            ..av_info.timing
         };
 
-        if new_av_info == av_info {
+        if timing == av_info.timing {
             self.finalize_player();
             return false;
         }
 
         // The frontend may replace the hardware context while it's at it,
         // so the new player can't have it before the next frame.
+        let geometry = self.viewport.geometry();
+        let new_av_info = SystemAvInfo { geometry, timing };
         self.av_info = Some(new_av_info);
         self.old_av_info = Some(av_info);
         runtime.request_system_av_info(new_av_info);
@@ -672,9 +679,11 @@ impl Ruffle {
         profiling::scope!("Ruffle::finalize_player");
 
         // We take ownership of the builder, then throw it out after the player is built
-        let builder = builder.take();
-        let size = (av_info.geometry.base_width, av_info.geometry.base_height);
-        let renderer = RetroRenderBackend::new(context.clone(), size);
+        let (width, height) = self.viewport.pixels.to_tuple();
+        let builder = builder
+            .take()
+            .with_viewport_dimensions(width, height, self.viewport.scale());
+        let renderer = RetroRenderBackend::new(context.clone(), (width, height));
         // Not the core option, because the frontend may have turned that down.
         let audio = RetroAudioBackend::new(2, av_info.timing.sample_rate as u32);
 
@@ -682,7 +691,10 @@ impl Ruffle {
         match renderer {
             Ok(renderer) => {
                 self.player = Active(builder.with_audio(audio).with_renderer(renderer).build());
-                info!("Initialized render backend and finalized player");
+                info!(
+                    "Initialized render backend and finalized player, drawing at {:?} (display: {:?})",
+                    self.viewport.pixels, self.display
+                );
             }
             Err(error) => {
                 error!("Failed to initialize render backend: {error}");
@@ -690,11 +702,64 @@ impl Ruffle {
         }
     }
 
-    fn handle_input(&mut self, player: &mut Player, geometry: &GameGeometry, runtime: &Runtime<'_>) {
+    /// Fits the viewport to the movie, the display, and the core options, as they are now.
+    fn fit_viewport(&self) -> Viewport {
+        let movie = self.movie.as_ref().expect("movie should've been set in load_movie");
+        let stage = size2(
+            movie.width().to_pixels().round() as u32,
+            movie.height().to_pixels().round() as u32,
+        );
+        let max_side = self
+            .render_context
+            .as_ref()
+            .map_or(MAX_SIDE, |context| context.max_side());
+
+        Viewport::fit(
+            stage,
+            self.display,
+            self.config.resolution,
+            self.config.aspect_ratio,
+            max_side,
+        )
+    }
+
+    /// Fits the viewport again, and tells the frontend and the player if that changed it.
+    fn update_viewport(&mut self, player: &mut Player, runtime: &mut Runtime<'_>) {
+        #[cfg(feature = "profiler")]
+        profiling::scope!("Ruffle::update_viewport");
+
+        // RetroArch 1.22.2 logs every question that it doesn't know.
+        if self.display != Display::Unsupported {
+            self.display = Display::ask(&mut runtime.environment());
+        }
+
+        let viewport = self.fit_viewport();
+        let geometry = viewport.geometry();
+        if let Some(av_info) = &mut self.av_info
+            && av_info.geometry != geometry
+        {
+            av_info.geometry = geometry;
+            if !runtime.set_geometry(geometry) {
+                warn!("RETRO_ENVIRONMENT_SET_GEOMETRY failed");
+            }
+        }
+
+        if viewport != self.viewport {
+            self.viewport = viewport;
+            player.set_viewport_dimensions(ViewportDimensions {
+                width: viewport.pixels.width,
+                height: viewport.pixels.height,
+                scale_factor: viewport.scale(),
+            });
+            info!("Drawing at {:?} (display: {:?})", viewport.pixels, self.display);
+        }
+    }
+
+    fn handle_input(&mut self, player: &mut Player, runtime: &Runtime<'_>) {
         #[cfg(feature = "profiler")]
         profiling::scope!("Ruffle::handle_input");
 
-        let new_mouse_state = self.mouse_state.next_state(geometry, runtime);
+        let new_mouse_state = self.mouse_state.next_state(self.viewport.points, runtime);
 
         // A frontend may report keys as late as the first input query after a poll.
         // The player gets them in this frame, before what the mouse did.
@@ -782,7 +847,7 @@ impl Ruffle {
                     ..
                 }
             );
-        let handled = player.handle_event(event);
+        let handled = self.send_event(player, event);
 
         if opens_menu && !handled {
             let items = player.prepare_context_menu();
@@ -797,12 +862,27 @@ impl Ruffle {
         };
 
         if let Some(release) = menu.release {
-            player.handle_event(release);
+            self.send_event(player, release);
         }
-        player.handle_event(PlayerEvent::MouseMove {
-            x: self.mouse_state.position.x as f64,
-            y: self.mouse_state.position.y as f64,
-        });
+        self.send_event(
+            player,
+            PlayerEvent::MouseMove {
+                x: self.mouse_state.position.x as f64,
+                y: self.mouse_state.position.y as f64,
+            },
+        );
+    }
+
+    /// Gives an event to the movie, which has the mouse in pixels instead of points.
+    fn send_event(&self, player: &mut Player, mut event: PlayerEvent) -> bool {
+        if let PlayerEvent::MouseMove { x, y }
+        | PlayerEvent::MouseDown { x, y, .. }
+        | PlayerEvent::MouseUp { x, y, .. } = &mut event
+        {
+            *x *= self.viewport.scale();
+            *y *= self.viewport.scale();
+        }
+        player.handle_event(event)
     }
 
     /// If the user closed the context menu in this frame, does what they picked from it.
@@ -825,8 +905,8 @@ impl Ruffle {
         }
     }
 
-    fn render_graphics(player: &mut Player, frame_time: Duration, geometry: &GameGeometry, runtime: &Runtime<'_>) {
-        let ui = ui_backend(player).run(frame_time, geometry.base_width, geometry.base_height);
+    fn render_graphics(&self, player: &mut Player, frame_time: Duration, runtime: &Runtime<'_>) {
+        let ui = ui_backend(player).run(frame_time, self.viewport.points, self.viewport.scale() as f32);
         (player.renderer_mut() as &mut dyn Any)
             .downcast_mut::<RetroRenderBackend>()
             .expect("Unexpected RenderBackend implementation")
@@ -901,14 +981,6 @@ fn notify_error(env: &mut Environment<'_>, text: &str) {
     if !message_sent {
         error!("{text}");
         error!("Additionally, RETRO_ENVIRONMENT_SET_MESSAGE_EXT failed");
-    }
-}
-
-fn viewport_dimensions(movie: &SwfMovieData) -> ViewportDimensions {
-    ViewportDimensions {
-        width: movie.width().to_pixels().round() as u32,
-        height: movie.height().to_pixels().round() as u32,
-        scale_factor: 1.0f64, // TODO: figure this out
     }
 }
 

@@ -3,6 +3,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+use euclid::Size2D;
 use libretro::{HwContextType, SystemAvInfo, VfsInterface};
 #[cfg(feature = "profiler")]
 use profiling::tracy_client::Client;
@@ -13,6 +14,8 @@ use crate::backend::render::RenderContext;
 use crate::backend::ui::UiMessageQueue;
 use crate::core::config::Config;
 use crate::core::state::PlayerState;
+use crate::core::viewport::{Display, Viewport};
+use crate::util::math::Pixels;
 use crate::util::mouse::MouseState;
 
 pub struct Ruffle {
@@ -25,6 +28,11 @@ pub struct Ruffle {
     av_info: Option<SystemAvInfo>,
     /// What `av_info` goes back to if the frontend turns down a new sample rate.
     old_av_info: Option<SystemAvInfo>,
+    display: Display,
+    /// What an active player has. A pending one gets it once it's built.
+    viewport: Viewport,
+    /// The size of the picture that the frontend got last.
+    last_picture: Size2D<u32, Pixels>,
     vfs: Option<VfsInterface>,
     config: Config,
     /// Whether the frontend takes samples as `f32`, which it decides once per game.
@@ -53,6 +61,9 @@ impl Ruffle {
             reset_requested: false,
             av_info: None,
             old_av_info: None,
+            display: Display::default(),
+            viewport: Viewport::default(),
+            last_picture: Size2D::default(),
             vfs: None,
             config: Config::new(),
             float_audio: false,
@@ -72,3 +83,4 @@ pub mod config;
 mod core;
 mod input;
 mod state;
+mod viewport;

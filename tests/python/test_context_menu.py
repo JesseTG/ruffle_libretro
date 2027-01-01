@@ -103,6 +103,21 @@ def test_stays_on_the_stage(session: MenuSession, x: int, y: int) -> None:
         assert np.count_nonzero(drawn.any(axis)) == np.count_nonzero(whole.any(axis))
 
 
+def test_grows_with_the_resolution(session: MenuSession) -> None:
+    small = session.open_menu(100, 50)
+    session.press(Key.ESCAPE)
+    session.options.variables["ruffle_resolution"] = "2"
+    large = session.open_menu(100, 50)
+
+    for axis in (0, 1):
+        twice = 2 * np.count_nonzero(small.any(axis))
+        assert np.count_nonzero(large.any(axis)) == pytest.approx(twice, abs=2)
+
+    rows = np.flatnonzero(large.any(axis=1))
+    session.click(120, int(rows[-40]) // 2)  # The last item, past the menu's shadow.
+    assert session.traces == ["enabled"]
+
+
 def test_moves_to_a_right_click_elsewhere(session: MenuSession) -> None:
     rows = np.flatnonzero(session.open_menu(300, 200).any(axis=1))
     expected = session.screenshot()

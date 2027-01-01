@@ -1,4 +1,4 @@
-use euclid::{Point2D, Vector2D};
+use euclid::{Point2D, Size2D, Vector2D};
 use ruffle_core::ContextMenuItem;
 use ruffle_core::backend::ui::{
     DialogResultFuture, FileFilter, FontDefinition, FullscreenError, LanguageIdentifier, MouseCursor,
@@ -15,7 +15,7 @@ pub use self::menu::Closed;
 
 use self::cursor::Cursors;
 use self::menu::ContextMenu;
-use crate::util::math::Pixels;
+use crate::util::math::Points;
 use crate::util::mouse::MouseState;
 
 mod cursor;
@@ -126,7 +126,7 @@ impl RetroUiBackend {
     }
 
     /// Opens a context menu at the mouse's `position`, unless `items` is empty.
-    pub fn open_menu(&mut self, items: Vec<ContextMenuItem>, position: Point2D<i16, Pixels>) {
+    pub fn open_menu(&mut self, items: Vec<ContextMenuItem>, position: Point2D<i16, Points>) {
         if !items.is_empty() {
             self.menu = Some(ContextMenu::new(&self.egui, items, to_pos2(position)));
         }
@@ -141,8 +141,8 @@ impl RetroUiBackend {
         self.menu.take()
     }
 
-    /// Runs the UI for a frame that took this long, on a stage of this many pixels.
-    pub fn run(&mut self, frame_time: Duration, width: u32, height: u32) -> UiOutput {
+    /// Runs the UI for a frame that took this long, over a stage of this size.
+    pub fn run(&mut self, frame_time: Duration, stage: Size2D<u32, Points>, pixels_per_point: f32) -> UiOutput {
         #[cfg(feature = "profiler")]
         profiling::scope!("RetroUiBackend::run");
 
@@ -150,8 +150,10 @@ impl RetroUiBackend {
         self.input.time = Some(self.time.as_secs_f64());
         self.input.predicted_dt = frame_time.as_secs_f32();
 
-        let size = egui::vec2(width as f32, height as f32);
+        let size = egui::vec2(stage.width as f32, stage.height as f32);
         self.input.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size));
+        let viewport = self.input.viewports.entry(self.input.viewport_id).or_default();
+        viewport.native_pixels_per_point = Some(pixels_per_point);
 
         let Self {
             egui,
@@ -195,7 +197,7 @@ impl RetroUiBackend {
     }
 }
 
-fn to_pos2(position: Point2D<i16, Pixels>) -> egui::Pos2 {
+fn to_pos2(position: Point2D<i16, Points>) -> egui::Pos2 {
     position.to_f32().to_array().into()
 }
 

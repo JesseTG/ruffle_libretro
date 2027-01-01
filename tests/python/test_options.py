@@ -32,6 +32,7 @@ def test_definitions() -> None:
     options = {key: (o.category_key, o.default_value) for key, o in definitions().items()}
 
     assert options == {
+        b"ruffle_aspect_ratio": (b"video_settings", b"movie"),
         b"ruffle_audio_sample_rate": (b"audio_settings", b"44100"),
         b"ruffle_context_menu": (b"content_settings", b"enabled"),
         b"ruffle_file_access_policy": (b"content_settings", b"never"),
@@ -42,6 +43,7 @@ def test_definitions() -> None:
         b"ruffle_player_version": (b"content_settings", b"32"),
         b"ruffle_quality": (b"video_settings", b"high"),
         b"ruffle_renderer": (b"video_settings", b"auto"),
+        b"ruffle_resolution": (b"video_settings", b"display"),
         b"ruffle_spoofed_url": (b"content_settings", b"none"),
         b"ruffle_web_browser_access": (b"content_settings", b"off"),
     }
@@ -74,6 +76,7 @@ def test_audio_sample_rate_after_reset(frontend: type[RuffleSession], sample_rat
     with frontend("avm1/looping") as session:
         session.run()
         session.options.variables["ruffle_audio_sample_rate"] = "48000"
+        session.options.variables["ruffle_aspect_ratio"] = "16:9"  # Goes out with the sample rate.
         session.reset()
         session.run()  # The core only asks for the new sample rate.
         before = len(session.audio.buffer)
@@ -82,6 +85,8 @@ def test_audio_sample_rate_after_reset(frontend: type[RuffleSession], sample_rat
         assert session.traces == ["1", "1"]
         assert session.core.get_system_av_info().timing.sample_rate == sample_rate
         assert len(session.audio.buffer) - before == sample_rate // 24 * 2  # Two channels
+        assert session.geometry is not None
+        assert session.geometry.aspect_ratio == pytest.approx(16 / 9)
 
 
 def player_movie() -> bytearray:

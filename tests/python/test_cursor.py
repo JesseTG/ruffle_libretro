@@ -3,6 +3,7 @@
 from itertools import combinations
 
 import numpy as np
+import pytest
 from libretro.api.input import Key, KeyModifier, MouseState
 from libretro.drivers.video import MultiVideoDriver
 
@@ -25,8 +26,10 @@ def test_stays_hidden_until_the_mouse_moves() -> None:
         assert not np.array_equal(session.screenshot(), blank)
 
 
-def test_points_at_the_mouse(video: MultiVideoDriver) -> None:
-    with RuffleSession(blank_movie(tags=GRAY), video=video) as session:
+@pytest.mark.parametrize("scale", [1, 2])
+def test_points_at_the_mouse(video: MultiVideoDriver, scale: int) -> None:
+    movie, options = blank_movie(tags=GRAY), {"ruffle_resolution": str(scale)}
+    with RuffleSession(movie, video=video, options=options) as session:
         session.run()
         blank = session.screenshot()
         session.mouse = MouseState(x=100, y=50)
@@ -34,9 +37,9 @@ def test_points_at_the_mouse(video: MultiVideoDriver) -> None:
         drawn = (session.screenshot() != blank).any(axis=2)
 
     # The arrow's tip is its top left corner.
-    assert drawn[50, 100]
-    assert not drawn[:50].any()
-    assert not drawn[:, :100].any()
+    assert drawn[50 * scale, 100 * scale]
+    assert not drawn[: 50 * scale].any()
+    assert not drawn[:, : 100 * scale].any()
 
 
 def test_stays_in_sight_at_the_far_corner() -> None:

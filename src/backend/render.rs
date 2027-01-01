@@ -38,6 +38,11 @@ impl RenderContext {
         }
     }
 
+    /// How many pixels wide or high the GPU can draw.
+    pub fn max_side(&self) -> u32 {
+        self.descriptors().limits.max_texture_dimension_2d
+    }
+
     /// Lets the core use its renderer until the guard goes. The frontend mustn't draw before then.
     pub fn enter(self: &Rc<Self>) -> RenderGuard {
         if let Self::OpenGl(context) = &**self {

@@ -12,7 +12,8 @@ from typing import Any, override
 import numpy as np
 from libretro import Session
 from libretro.api.input import MouseState
-from libretro.api.video import HardwareContext
+from libretro.api.video import HardwareContext, retro_display_metadata
+from libretro.ctypes import TypedPointer
 from libretro.drivers.input import IterableInputDriver
 from libretro.drivers.video import DEFAULT_DRIVER_MAP, ModernGlVideoDriver, MultiVideoDriver
 from libretro.error import UnsupportedEnvCall
@@ -85,8 +86,17 @@ class RuffleSession(Session):
     mouse: MouseState
     """What the core sees the next time it asks. Moves and the wheel only count once."""
 
-    def __init__(self, movie: str | bytearray | None, **drivers: Any) -> None:
+    display: tuple[int, int] | None
+    """The display's size. Zeros if the frontend doesn't know it, and ``None`` if it can't tell."""
+
+    def __init__(
+        self,
+        movie: str | bytearray | None,
+        display: tuple[int, int] | None = (0, 0),
+        **drivers: Any,
+    ) -> None:
         self.mouse = MouseState()
+        self.display = display
         content = ruffle_test(movie) / "test.swf" if isinstance(movie, str) else movie
         # By default, how much of a large movie loads in time depends on the computer's speed.
         options = {"ruffle_load_behavior": "blocking"} | drivers.pop("options", {})
@@ -102,6 +112,14 @@ class RuffleSession(Session):
             state = self.mouse
             self.mouse = replace(state, x=0, y=0, wheel_up=False, wheel_down=False)
             yield state
+
+    @override
+    def _get_display_metadata(self, metadata: TypedPointer[retro_display_metadata]) -> bool:
+        if self.display is None or not super()._get_display_metadata(metadata):
+            return False
+
+        metadata[0].geo.native_width, metadata[0].geo.native_height = self.display
+        return True
 
     @override
     def run(self, frames: float = 1) -> None:

@@ -102,11 +102,15 @@ def test_passes_validation(
 
     with RuffleSession(GRADIENTS) as session:
         session.run()
-        for _ in range(3):
-            session.mouse = MouseState(x=1, y=1, right=True)  # Brings up the cursor and the menu.
-            session.run()
+        session.mouse = MouseState(x=1, y=1, right=True)  # Brings up the cursor and the menu.
+        for resolution in ("1", "2"):
+            session.options.variables["ruffle_resolution"] = resolution
+            for _ in range(3):  # Long enough for the driver to be done with the last picture.
+                session.run()
+        session.options.variables["ruffle_resolution"] = "1"
         session.reset()
-        session.run()
+        for _ in range(3):
+            session.run()
 
     output = capfd.readouterr().out
     if "Validation Information: " not in output:  # The layer always says what it checks.

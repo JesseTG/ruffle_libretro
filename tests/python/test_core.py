@@ -52,7 +52,7 @@ def test_av_info(width: int, height: int, fps: float) -> None:
 
     geometry, timing = av_info.geometry, av_info.timing
     assert (geometry.base_width, geometry.base_height) == (width, height)
-    assert (geometry.max_width, geometry.max_height) == (width, height)
+    assert (geometry.max_width, geometry.max_height) == (4096, 4096)  # Room for any resolution.
     assert geometry.aspect_ratio == pytest.approx(width / height)
     assert (timing.fps, timing.sample_rate) == (fps, 44100)
     assert shot.shape == (height, width, 3)

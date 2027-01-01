@@ -1,5 +1,12 @@
+use std::iter;
+use std::ops::RangeInclusive;
+use std::str::FromStr;
+
 use libretro::{CoreOptionCategory, CoreOptionDefinition, CoreOptionValue, CoreOptions};
 use ruffle_core::NEWEST_PLAYER_VERSION;
+
+/// The values of [`Resolution::Times`] that the user can pick.
+const SCALES: RangeInclusive<u32> = 1..=8;
 
 /// The graphics API that the core asks the frontend for first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -9,6 +16,52 @@ pub enum Renderer {
     Vulkan,
     /// Or OpenGL ES, on a frontend that has that instead.
     OpenGl,
+}
+
+/// How many pixels the movie is drawn with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Resolution {
+    /// As many as fit on the display.
+    Display,
+    /// This many times as many as the movie has, both across and down.
+    Times(u32),
+}
+
+impl FromStr for Resolution {
+    type Err = ();
+
+    fn from_str(value: &str) -> Result<Self, ()> {
+        match value.parse() {
+            Ok(scale) if SCALES.contains(&scale) => Ok(Self::Times(scale)),
+            _ if value == "display" => Ok(Self::Display),
+            _ => Err(()),
+        }
+    }
+}
+
+/// The shape of the area that the movie plays in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AspectRatio {
+    Movie,
+    Display,
+    /// Width by height.
+    Fixed(u32, u32),
+}
+
+impl FromStr for AspectRatio {
+    type Err = ();
+
+    fn from_str(value: &str) -> Result<Self, ()> {
+        match value {
+            "movie" => Ok(Self::Movie),
+            "display" => Ok(Self::Display),
+            "4:3" => Ok(Self::Fixed(4, 3)),
+            "16:10" => Ok(Self::Fixed(16, 10)),
+            "16:9" => Ok(Self::Fixed(16, 9)),
+            "21:9" => Ok(Self::Fixed(21, 9)),
+            _ => Err(()),
+        }
+    }
 }
 
 pub enum FileAccessPolicy {
@@ -32,6 +85,30 @@ fn labeled(value: &str, label: &str) -> CoreOptionValue {
 /// The third argument of `CoreOptionDefinition::new` is the default value.
 pub fn core_options() -> CoreOptions {
     CoreOptions::new([
+        CoreOptionDefinition::new("ruffle_resolution", "Video > Resolution", "display")
+            .with_categorized_description("Resolution")
+            .with_info(
+                "How many pixels the movie is drawn with. Match Display makes it as sharp as the display allows, if the frontend can tell the display's size. Otherwise it's the same as 1x, the movie's own size. Lower this if the movie runs slowly.",
+            )
+            .with_category("video_settings")
+            .with_values(
+                iter::once(labeled("display", "Match Display"))
+                    .chain(SCALES.map(|scale| labeled(&scale.to_string(), &format!("{scale}x")))),
+            ),
+        CoreOptionDefinition::new("ruffle_aspect_ratio", "Video > Aspect Ratio", "movie")
+            .with_categorized_description("Aspect Ratio")
+            .with_info(
+                "The shape of the area that the movie plays in. Display is the same as Movie if the frontend can't tell the display's size.",
+            )
+            .with_category("video_settings")
+            .with_values([
+                labeled("movie", "Movie"),
+                labeled("display", "Display"),
+                CoreOptionValue::new("4:3"),
+                CoreOptionValue::new("16:10"),
+                CoreOptionValue::new("16:9"),
+                CoreOptionValue::new("21:9"),
+            ]),
         CoreOptionDefinition::new("ruffle_letterbox", "Video > Letterbox", "fullscreen")
             .with_categorized_description("Letterbox")
             .with_info(

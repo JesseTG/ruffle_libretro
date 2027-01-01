@@ -30,8 +30,14 @@ def test_replay(name: str) -> None:
     replay(name)
 
 
-def test_stays_on_the_stage() -> None:
-    with RuffleSession("avm1/mouse_pos") as session:  # Traces where the mouse is.
+def test_clicks_land_at_another_resolution() -> None:
+    replay("avm2/mouse_click_events", {"ruffle_resolution": "2"})
+
+
+@pytest.mark.parametrize("resolution", ["1", "2"])
+def test_stays_on_the_stage(resolution: str) -> None:
+    options = {"ruffle_resolution": resolution}
+    with RuffleSession("avm1/mouse_pos", options=options) as session:  # Traces where the mouse is.
         for x, y, position in [
             (9999, 9999, "550 400"),
             (-10, -20, "540 380"),

@@ -7,6 +7,7 @@ and ``tests/input-format/src/format.rs`` has the events.
 
 import json
 import tomllib
+from collections.abc import Mapping
 from dataclasses import replace
 from itertools import takewhile
 from typing import Any
@@ -76,14 +77,14 @@ EDITS = {
 SHIFTED, UNSHIFTED = '~!@#$%^&*()_+{}|:"<>?', "`1234567890-=[]\\;',./"
 
 
-def replay(name: str) -> None:
+def replay(name: str, options: Mapping[str, str] = {}) -> None:
     """Play one of Ruffle's own tests in the core, and check what it traces."""
     folder = ruffle_test(name)
     ticks: int = tomllib.loads((folder / "test.toml").read_text("utf-8"))["num_ticks"]
     events = iter(json.loads((folder / "input.json").read_text("utf-8")))
 
     # Ruffle's test runner has no context menu.
-    with RuffleSession(name, options={"ruffle_context_menu": "disabled"}) as session:
+    with RuffleSession(name, options={"ruffle_context_menu": "disabled", **options}) as session:
         user = _User(session)
         for _ in range(ticks):
             session.run()
