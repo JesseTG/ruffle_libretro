@@ -14,7 +14,8 @@ from libretro import Session
 from libretro.api.input import MouseState
 from libretro.api.video import HardwareContext
 from libretro.drivers.input import IterableInputDriver
-from libretro.drivers.video import MultiVideoDriver
+from libretro.drivers.video import DEFAULT_DRIVER_MAP, ModernGlVideoDriver, MultiVideoDriver
+from libretro.error import UnsupportedEnvCall
 
 TRACE_PREFIX = "[ruffle_libretro::backend::log] "
 
@@ -50,6 +51,34 @@ def blank_movie(
     return bytearray(struct.pack("<3sBI", b"FWS", 8, 8 + len(body)) + body)
 
 
+class OpenGlDriver(ModernGlVideoDriver):
+    """Shares its context with the core, as it fails to make the core one of its own."""
+
+    @property
+    @override
+    def shared_context(self) -> bool:
+        return False
+
+    @shared_context.setter
+    @override
+    def shared_context(self, value: bool) -> None:
+        if value:
+            raise UnsupportedEnvCall("The core has to share this driver's context")
+
+
+def frontend(
+    *contexts: HardwareContext, preferred: HardwareContext | None = None
+) -> MultiVideoDriver:
+    """Return the video driver of a frontend that only has some of the hardware contexts."""
+    drivers = {
+        **DEFAULT_DRIVER_MAP,
+        HardwareContext.OPENGL: OpenGlDriver,
+        HardwareContext.OPENGL_CORE: OpenGlDriver,
+    }
+    offered = {context: drivers[context] for context in (HardwareContext.NONE, *contexts)}
+    return MultiVideoDriver(offered, preferred)
+
+
 class RuffleSession(Session):
     """The core, playing one of Ruffle's own tests or the contents of a movie."""
 
@@ -64,7 +93,7 @@ class RuffleSession(Session):
         drivers = {
             "input": IterableInputDriver(self._poll_mouse),
             "options": options,
-            "video": MultiVideoDriver(preferred=HardwareContext.VULKAN),
+            "video": frontend(HardwareContext.VULKAN),
         } | drivers
         super().__init__(os.environ["RUFFLE_LIBRETRO_CORE"], content, **drivers)
 

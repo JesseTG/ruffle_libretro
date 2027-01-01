@@ -91,16 +91,16 @@ jobs:
       - name: Check Out Source
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
 
-      # The runners have no GPU, so each platform gets a Vulkan driver that needs none.
-      # These steps come from libretro.py's check.yaml.
+      # The runners have no GPU, so each platform gets equivalent software backends.
 
       - name: Install Mesa (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes libvulkan1 mesa-vulkan-drivers vulkan-validationlayers
+          sudo apt-get install --yes libgl1 libgl1-mesa-dri libvulkan1 mesa-vulkan-drivers vulkan-validationlayers xvfb
 
       # The runners are elevated, so the Vulkan loader ignores VK_DRIVER_FILES. It does look in HKLM.
+      # PyOpenGL looks for opengl32.dll in PATH, and glcontext takes the one in GLCONTEXT_WIN_LIBGL.
       - name: Install Mesa (Windows x64)
         if: runner.os == 'Windows' && runner.arch == 'X64'
         env:
@@ -112,8 +112,11 @@ jobs:
           $dir = "$env:RUNNER_TEMP\mesa"
           curl.exe -fsSL --retry 3 -o $archive "https://github.com/pal1000/mesa-dist-win/releases/download/$env:MESA_VERSION/$name.7z"
           if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:MESA_SHA256) { throw "$name.7z has the wrong SHA-256" }
-          7z e $archive "-o$dir" x64\vulkan_lvp.dll x64\lvp_icd.x86_64.json -y
+          7z e $archive "-o$dir" x64\opengl32.dll x64\libgallium_wgl.dll x64\vulkan_lvp.dll x64\lvp_icd.x86_64.json -y
           reg add HKLM\SOFTWARE\Khronos\Vulkan\Drivers /v "$dir\lvp_icd.x86_64.json" /t REG_DWORD /d 0 /f
+          $dir >> $env:GITHUB_PATH
+          "GLCONTEXT_WIN_LIBGL=$dir\opengl32.dll" >> $env:GITHUB_ENV
+          "GALLIUM_DRIVER=llvmpipe" >> $env:GITHUB_ENV
 
       # mesa-dist-win has no ARM64 build, so this is MSYS2's, with the packages of every DLL it loads.
       - name: Install Mesa (Windows ARM64)
@@ -144,6 +147,9 @@ jobs:
             if ($LASTEXITCODE) { throw "Couldn't extract $name" }
           }
           reg add HKLM\SOFTWARE\Khronos\Vulkan\Drivers /v "$dir\clangarm64\share\vulkan\icd.d\lvp_icd.aarch64.json" /t REG_DWORD /d 0 /f
+          "$dir\clangarm64\bin" >> $env:GITHUB_PATH
+          "GLCONTEXT_WIN_LIBGL=$dir\clangarm64\bin\opengl32.dll" >> $env:GITHUB_ENV
+          "GALLIUM_DRIVER=llvmpipe" >> $env:GITHUB_ENV
 
       # MoltenVK comes without a Vulkan loader, and Homebrew has no Intel build of one.
       - name: Install MoltenVK and the Vulkan Loader (macOS)
@@ -189,10 +195,12 @@ jobs:
         shell: bash
         env:
           ARGS: ${{ matrix.profile == 'release' && '--release --test pytest' || '' }}
+          # glcontext needs an X server.
+          XVFB_RUN: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }}
         run: |
           # The tests find the Vulkan loader with this on macOS, which clears it for every new shell.
           export DYLD_FALLBACK_LIBRARY_PATH="$RUNNER_TEMP/vulkan/lib:/usr/local/lib:/usr/lib"
-          cargo test --locked $ARGS
+          $XVFB_RUN cargo test --locked $ARGS
 
       - name: Upload Failed Screenshots
         if: failure()

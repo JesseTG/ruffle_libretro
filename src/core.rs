@@ -9,7 +9,7 @@ use profiling::tracy_client::Client;
 use ruffle_core::PlayerEvent;
 use ruffle_core::tag_utils::SwfMovieData;
 
-use crate::backend::render::vulkan::VulkanContext;
+use crate::backend::render::RenderContext;
 use crate::backend::ui::UiMessageQueue;
 use crate::core::config::Config;
 use crate::core::state::PlayerState;
@@ -20,7 +20,7 @@ pub struct Ruffle {
     /// The loaded game, which each reset plays from the start.
     movie: Option<SwfMovieData>,
     /// What every player renders with, for as long as the frontend's hardware context exists.
-    render_context: Option<Rc<VulkanContext>>,
+    render_context: Option<Rc<RenderContext>>,
     reset_requested: bool,
     av_info: Option<SystemAvInfo>,
     /// What `av_info` goes back to if the frontend turns down a new sample rate.

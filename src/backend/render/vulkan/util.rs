@@ -5,11 +5,10 @@ use ash::StaticFn;
 use ash::vk;
 use ash::vk::{ExtensionProperties, LayerProperties};
 use ruffle_render_wgpu::descriptors::Descriptors;
-use wgpu::InstanceFlags;
 use wgpu_core::api::Vulkan;
 use wgpu_hal::{Api, ExposedAdapter, OpenDevice};
 
-use crate::backend::render::wgpu::required_limits;
+use crate::backend::render::wgpu::{INSTANCE_FLAGS, required_limits};
 
 use super::queue::load_device;
 use super::render_interface::VulkanRenderInterface;
@@ -167,13 +166,6 @@ pub fn get_android_sdk_version() -> anyhow::Result<u32> {
         }
     };
 }
-
-/// What wgpu wants of an instance.
-pub const INSTANCE_FLAGS: InstanceFlags = if cfg!(debug_assertions) {
-    InstanceFlags::VALIDATION.union(InstanceFlags::DEBUG)
-} else {
-    InstanceFlags::empty()
-};
 
 /// Wraps the frontend's `VkInstance`, which `create_instance` made with the same extensions.
 pub unsafe fn load_instance(

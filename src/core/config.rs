@@ -37,7 +37,7 @@ impl Config {
 }
 
 pub mod defaults {
-    use crate::options::{FileAccessPolicy, WebBrowserAccess};
+    use crate::options::{FileAccessPolicy, Renderer, WebBrowserAccess};
     use ruffle_core::config::Letterbox;
     use ruffle_core::{LoadBehavior, PlayerRuntime};
     use ruffle_render::quality::StageQuality;
@@ -46,6 +46,7 @@ pub mod defaults {
     pub const LETTERBOX: Letterbox = Letterbox::Fullscreen;
     pub const MAX_EXECUTION_DURATION: Duration = Duration::from_secs(15);
     pub const QUALITY: StageQuality = StageQuality::High;
+    pub const RENDERER: Renderer = Renderer::Auto;
     pub const CONTEXT_MENU: bool = true;
     pub const PLAYER_VERSION: u8 = 32;
     pub const PLAYER_RUNTIME: PlayerRuntime = PlayerRuntime::FlashPlayer;

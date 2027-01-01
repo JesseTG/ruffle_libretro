@@ -59,7 +59,9 @@ def test_rust_log(monkeypatch: pytest.MonkeyPatch) -> None:
     with RuffleSession("avm1/looping") as session:
         session.run()
 
-        assert records(session) == [(logging.INFO, f"{TRACE_PREFIX}1")]
+        # libretro-core logs how it finds a hardware context, whatever RUST_LOG says.
+        messages = [r for r in records(session) if not r[1].startswith("libretro wrapper: ")]
+        assert messages == [(logging.INFO, f"{TRACE_PREFIX}1")]
 
 
 def test_logs_everything_by_default(monkeypatch: pytest.MonkeyPatch) -> None:

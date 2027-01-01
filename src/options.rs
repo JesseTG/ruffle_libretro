@@ -1,6 +1,16 @@
 use libretro::{CoreOptionCategory, CoreOptionDefinition, CoreOptionValue, CoreOptions};
 use ruffle_core::NEWEST_PLAYER_VERSION;
 
+/// The graphics API that the core asks the frontend for first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Renderer {
+    /// Whichever the frontend prefers.
+    Auto,
+    Vulkan,
+    /// Or OpenGL ES, on a frontend that has that instead.
+    OpenGl,
+}
+
 pub enum FileAccessPolicy {
     Never,
     Notify,
@@ -61,6 +71,17 @@ pub fn core_options() -> CoreOptions {
                 labeled("8x8linear", "8x8 Linear"),
                 labeled("16x16", "16x16"),
                 labeled("16x16linear", "16x16 Linear"),
+            ]),
+        CoreOptionDefinition::new("ruffle_renderer", "Video > Renderer", "auto")
+            .with_categorized_description("Renderer")
+            .with_info(
+                "The graphics API that Ruffle renders with. Auto uses the frontend's own if it can, then Vulkan, then OpenGL. If the one you pick isn't available, Ruffle uses the other. Takes effect the next time the game is loaded.",
+            )
+            .with_category("video_settings")
+            .with_values([
+                labeled("auto", "Auto"),
+                labeled("vulkan", "Vulkan"),
+                labeled("opengl", "OpenGL"),
             ]),
         CoreOptionDefinition::new("ruffle_context_menu", "Content > Context Menu", "enabled")
             .with_categorized_description("Context Menu")

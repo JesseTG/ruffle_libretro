@@ -3,6 +3,10 @@
 import os
 
 import pytest
+from libretro.api.video import HardwareContext
+from libretro.drivers.video import MultiVideoDriver
+
+from ruffle import frontend
 
 # The core reads this once per process. Logging everything triples a test's time,
 # and setting up Vulkan takes hundreds of lines to describe.
@@ -12,6 +16,14 @@ os.environ.setdefault("RUST_LOG", "info,ruffle_libretro::backend::render=warn")
 pytest.register_assert_rewrite("replay")
 
 IGNORED = 77
+
+
+@pytest.fixture(
+    params=[HardwareContext.VULKAN, HardwareContext.OPENGL_CORE], ids=["vulkan", "opengl"]
+)
+def video(request: pytest.FixtureRequest) -> MultiVideoDriver:
+    """Run the test once with each of the core's renderers."""
+    return frontend(request.param)
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:

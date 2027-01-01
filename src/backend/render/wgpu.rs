@@ -1,4 +1,12 @@
 use ruffle_render_wgpu::wgpu_profiler::GpuProfiler;
+use wgpu::InstanceFlags;
+
+/// What wgpu wants of an instance.
+pub const INSTANCE_FLAGS: InstanceFlags = if cfg!(debug_assertions) {
+    InstanceFlags::VALIDATION.union(InstanceFlags::DEBUG)
+} else {
+    InstanceFlags::empty()
+};
 
 /// Mirrors the private `request_device` in `ruffle_render_wgpu`.
 pub fn required_limits(

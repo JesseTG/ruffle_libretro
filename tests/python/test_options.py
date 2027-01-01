@@ -41,6 +41,7 @@ def test_definitions() -> None:
         b"ruffle_player_runtime": (b"content_settings", b"flash_player"),
         b"ruffle_player_version": (b"content_settings", b"32"),
         b"ruffle_quality": (b"video_settings", b"high"),
+        b"ruffle_renderer": (b"video_settings", b"auto"),
         b"ruffle_spoofed_url": (b"content_settings", b"none"),
         b"ruffle_web_browser_access": (b"content_settings", b"off"),
     }

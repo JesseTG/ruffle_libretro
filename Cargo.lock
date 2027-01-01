@@ -1671,6 +1671,7 @@ version = "1.1.0"
 source = "git+https://github.com/JesseTG/libretro-core-rs?branch=jtg%2Fnegotiation-subtype-keyboard-reentrancy#f054aec5a459e605fdcdd32169d21e6d7a838646"
 dependencies = [
  "enumflags2",
+ "glow",
 ]
 
 [[package]]

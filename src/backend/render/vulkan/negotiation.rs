@@ -13,7 +13,7 @@ use thiserror::Error as ThisError;
 
 use crate::backend::render::HardwareRenderError;
 use crate::backend::render::vulkan::util::{PropertiesFormat, QueueFamilies, Queues};
-use crate::backend::render::wgpu::required_limits;
+use crate::backend::render::wgpu::{INSTANCE_FLAGS, required_limits};
 use crate::built_info;
 
 use super::ffi::{
@@ -21,7 +21,7 @@ use super::ffi::{
     retro_hw_render_context_negotiation_interface_vulkan, retro_vulkan_context, retro_vulkan_create_device_wrapper_t,
     retro_vulkan_create_instance_wrapper_t,
 };
-use super::util::{INSTANCE_FLAGS, QueueFamily, VulkanInstance, load_instance};
+use super::util::{QueueFamily, VulkanInstance, load_instance};
 
 #[derive(ThisError, Debug)]
 pub enum VulkanNegotiationError {

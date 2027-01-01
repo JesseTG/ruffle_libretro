@@ -4,6 +4,7 @@ from itertools import combinations
 
 import numpy as np
 from libretro.api.input import Key, KeyModifier, MouseState
+from libretro.drivers.video import MultiVideoDriver
 
 from avm1 import assign, call, function, script
 from ruffle import GRAY, RuffleSession, blank_movie
@@ -24,8 +25,8 @@ def test_stays_hidden_until_the_mouse_moves() -> None:
         assert not np.array_equal(session.screenshot(), blank)
 
 
-def test_points_at_the_mouse() -> None:
-    with RuffleSession(blank_movie(tags=GRAY)) as session:
+def test_points_at_the_mouse(video: MultiVideoDriver) -> None:
+    with RuffleSession(blank_movie(tags=GRAY), video=video) as session:
         session.run()
         blank = session.screenshot()
         session.mouse = MouseState(x=100, y=50)

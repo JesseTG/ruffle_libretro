@@ -19,7 +19,8 @@ Once a bug is fixed, its case fails until you remove the `xfail` mark.
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv), which gets Python and the packages in [`uv.lock`](python/uv.lock).
-- A Vulkan driver. Mesa's lavapipe will do. Without one, the tests fail.
+- A Vulkan driver and an OpenGL 4.3 driver. Mesa's lavapipe and llvmpipe will do. Without them, the tests fail.
+  On Linux, OpenGL also needs an X server, such as Xvfb.
 - Khronos's validation layer, which comes with the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home).
   Without it, `test_passes_validation` is ignored.
 

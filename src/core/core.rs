@@ -9,7 +9,6 @@ use std::sync::{Arc, Once, PoisonError};
 use std::time::Duration;
 
 use euclid::Vector2D;
-use libretro::HwContextType::Vulkan;
 use libretro::{
     Core, CoreEventConfig, Environment, ExtendedMessage, FrameTime, GameGeometry, GameInfo, HwContextType,
     KeyboardEvent, LogLevel, MessageTarget, PixelFormat, Runtime, SystemAvInfo, SystemAvInfoResponse, SystemInfo,
@@ -36,15 +35,17 @@ use crate::backend::audio::{RetroAudioBackend, to_i16};
 use crate::backend::fscommand::RetroFsCommandProvider;
 use crate::backend::log::RetroLogBackend;
 use crate::backend::render::HardwareRenderError::UnsupportedHardwareContext;
-use crate::backend::render::enable_hw_render;
+use crate::backend::render::backend::RetroRenderBackend;
+use crate::backend::render::opengl::GlContext;
+use crate::backend::render::vulkan::VulkanContext;
 use crate::backend::render::vulkan::render_interface::get_hw_render_interface_vulkan;
-use crate::backend::render::vulkan::{VulkanContext, VulkanWgpuRenderBackend};
+use crate::backend::render::{RenderContext, request_renderer};
 use crate::backend::storage::{RetroVfsStorageBackend, StorageError};
 use crate::backend::ui::{Closed, RetroUiBackend, UiMessage};
 use crate::core::config::defaults;
 use crate::core::state::PlayerState::*;
 use crate::core::{Ruffle, input};
-use crate::options::{self, FileAccessPolicy, WebBrowserAccess};
+use crate::options::{self, FileAccessPolicy, Renderer, WebBrowserAccess};
 use crate::{built_info, util};
 
 #[derive(ThisError, Debug)]
@@ -171,14 +172,17 @@ impl Core for Ruffle {
         #[cfg(feature = "profiler")]
         let run_span = tracy_client::span!("retro_run", 0);
 
-        if runtime.environment().variables_updated() {
-            self.update_options(&mut runtime.environment());
-        }
-
         {
             #[cfg(feature = "profiler")]
             profiling::scope!("retro_input_poll_t");
             runtime.poll_input();
+        }
+
+        // Goes before the frontend draws. Anything the player does can use the renderer.
+        let render_guard = self.render_context.as_ref().map(RenderContext::enter);
+
+        if runtime.environment().variables_updated() {
+            self.update_options(&mut runtime.environment());
         }
 
         let delta_us = self.frame_delta.take();
@@ -186,13 +190,14 @@ impl Core for Ruffle {
         if let Exiting = self.player {
             error!("Hardware context lost, core will now exit.");
             let mut env = runtime.environment();
-            Self::notify_context_lost(&mut env);
+            notify_error(&mut env, CONTEXT_LOST_MESSAGE);
             env.shutdown();
             return;
         }
 
+        let mut must_wait = false;
         if mem::take(&mut self.reset_requested) {
-            self.restart(runtime);
+            must_wait = self.restart(runtime);
         } else {
             // For a restart that had to wait for the frontend.
             self.finalize_player();
@@ -233,9 +238,19 @@ impl Core for Ruffle {
             Self::render_graphics(&mut player, frame_time, &geometry, runtime);
             self.finish_menu(&mut player, &mut runtime.environment());
 
+            drop(render_guard);
+            {
+                #[cfg(feature = "profiler")]
+                profiling::scope!("retro_video_refresh_t");
+                runtime.video_refresh_hw(geometry.max_width, geometry.max_height, 0);
+            }
+
             self.send_audio(&mut player, runtime);
 
             // TODO: React to changed settings
+        } else if must_wait && let Some(SystemAvInfo { geometry, .. }) = self.av_info {
+            drop(render_guard);
+            runtime.video_refresh_dupe(geometry.max_width, geometry.max_height);
         }
 
         self.send_ui_messages(&mut runtime.environment());
@@ -288,23 +303,35 @@ impl Core for Ruffle {
         debug!("Core::on_hw_context_reset()");
         #[cfg(feature = "profiler")]
         profiling::scope!("retro_hw_render_callback::context_reset");
+
+        // Without a `context_destroy`, the old context and all that was in it are gone.
+        // Freeing any of it now would free the new context's objects, as OpenGL reuses their names.
+        mem::forget(self.render_context.take());
+
         match &self.player {
-            Active(_) => {
+            Active(player) => {
                 // Game is already running
-                self.player = Exiting;
-                self.render_context = None;
+                player
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .flush_shared_objects();
+                mem::forget(mem::replace(&mut self.player, Exiting));
                 runtime.environment().shutdown();
             }
             Pending(_) => {
                 // Game is waiting for hardware context to be ready
                 match self.create_render_context(runtime) {
                     Ok(context) => {
+                        let _render_guard = context.enter();
                         self.render_context = Some(context);
                         self.finalize_player();
                     }
                     Err(error) => {
                         error!("Failed to initialize hardware context: {error}");
                         self.player = Uninitialized;
+                        let mut env = runtime.environment();
+                        notify_error(&mut env, &format!("{error}.\n{CONTEXT_REFUSED_ADVICE}"));
+                        env.shutdown();
                     }
                 };
             }
@@ -319,7 +346,7 @@ impl Core for Ruffle {
         self.send_ui_messages(&mut runtime.environment());
     }
 
-    fn hw_context_destroy(&mut self, runtime: &mut Runtime<'_>) {
+    fn hw_context_destroy(&mut self, _runtime: &mut Runtime<'_>) {
         debug!("Core::on_hw_context_destroyed()");
         #[cfg(feature = "profiler")]
         profiling::scope!("retro_hw_render_callback::context_destroy");
@@ -329,8 +356,9 @@ impl Core for Ruffle {
 
         match &self.player {
             Active(_) => {
+                // Unloading the game starts with this too, and RetroArch 1.22.2 would shut down the next game instead.
+                // If this one goes on, `run` shuts it down.
                 self.player = Exiting;
-                runtime.environment().shutdown();
             }
             Pending(_) => {} // `hw_context_reset` gives it another one.
             _ => {
@@ -341,8 +369,9 @@ impl Core for Ruffle {
 }
 
 const CONTEXT_LOST_MESSAGE: &str = "Hardware context lost, and Ruffle can't reinitialize it.\nPlease reload the game.";
-const CONTEXT_LOST_PRIORITY: u32 = 32;
-const CONTEXT_LOST_DURATION: u32 = 3000;
+const CONTEXT_REFUSED_ADVICE: &str = "Try another video driver, or another renderer in the core options.";
+const ERROR_PRIORITY: u32 = 32;
+const ERROR_DURATION: u32 = 3000;
 
 impl Ruffle {
     fn load_movie(&mut self, game: Option<GameInfo<'_>>, env: &mut Environment<'_>) -> anyhow::Result<()> {
@@ -360,10 +389,14 @@ impl Ruffle {
             "RETRO_ENVIRONMENT_SET_FRAME_TIME_CALLBACK",
         )?;
 
-        // TODO: Support wgpu's other backends
-        enable_hw_render(env, Vulkan)?;
-
-        crate::backend::render::vulkan::negotiation::enable(env)?;
+        // Not in `Config`, because a new value means nothing to a game that's already loaded.
+        let renderer = match env.get_variable("ruffle_renderer").as_deref() {
+            Some("auto") => Renderer::Auto,
+            Some("vulkan") => Renderer::Vulkan,
+            Some("opengl") => Renderer::OpenGl,
+            _ => defaults::RENDERER,
+        };
+        request_renderer(env, renderer)?;
 
         require(
             env.set_input_descriptors(&input::input_descriptors()),
@@ -567,11 +600,13 @@ impl Ruffle {
     }
 
     /// Starts the movie over in a new player, with the core options as they are now.
-    fn restart(&mut self, runtime: &mut Runtime<'_>) {
+    ///
+    /// Returns whether that player has to wait for the next frame.
+    fn restart(&mut self, runtime: &mut Runtime<'_>) -> bool {
         #[cfg(feature = "profiler")]
         profiling::scope!("Ruffle::restart");
         let (Some(movie), Some(av_info)) = (self.movie.clone(), self.av_info) else {
-            return;
+            return false;
         };
 
         self.update_options(&mut runtime.environment());
@@ -581,7 +616,7 @@ impl Ruffle {
             Ok(builder) => Pending(builder.into()),
             Err(error) => {
                 error!("Failed to reset: {error:?}");
-                return;
+                return false;
             }
         };
 
@@ -595,7 +630,7 @@ impl Ruffle {
 
         if new_av_info == av_info {
             self.finalize_player();
-            return;
+            return false;
         }
 
         // The frontend may replace the hardware context while it's at it,
@@ -603,10 +638,10 @@ impl Ruffle {
         self.av_info = Some(new_av_info);
         self.old_av_info = Some(av_info);
         runtime.request_system_av_info(new_av_info);
-        runtime.video_refresh_dupe(av_info.geometry.max_width, av_info.geometry.max_height);
+        true
     }
 
-    fn create_render_context(&self, runtime: &mut Runtime<'_>) -> Result<Rc<VulkanContext>, Box<dyn Error>> {
+    fn create_render_context(&self, runtime: &mut Runtime<'_>) -> Result<Rc<RenderContext>, Box<dyn Error>> {
         #[cfg(feature = "profiler")]
         profiling::scope!("Ruffle::create_render_context");
         let av_info = &self
@@ -618,14 +653,14 @@ impl Ruffle {
             .ok_or("The frontend reset a hardware context that the core never asked for")?;
 
         match context_type {
-            HwContextType::OpenGl
-            | HwContextType::OpenGlEs2
-            | HwContextType::OpenGlEs3
-            | HwContextType::OpenGlCore
-            | HwContextType::OpenGlEsVersion => todo!("OpenGL rendering"),
             HwContextType::Vulkan => {
                 let render_interface = get_hw_render_interface_vulkan(&mut runtime.environment())?;
-                Ok(Rc::new(VulkanContext::new(&av_info.geometry, &render_interface)?))
+                let context = VulkanContext::new(&av_info.geometry, &render_interface)?;
+                Ok(Rc::new(RenderContext::Vulkan(context)))
+            }
+            opengl if opengl.is_opengl_family() => {
+                let context = GlContext::new(&av_info.geometry, runtime)?;
+                Ok(Rc::new(RenderContext::OpenGl(context)))
             }
             other => Err(UnsupportedHardwareContext(other))?,
         }
@@ -642,7 +677,7 @@ impl Ruffle {
 
         // We take ownership of the builder, then throw it out after the player is built
         let builder = builder.take();
-        let renderer = VulkanWgpuRenderBackend::new(context.clone());
+        let renderer = RetroRenderBackend::new(context.clone());
         // Not the core option, because the frontend may have turned that down.
         let audio = RetroAudioBackend::new(2, av_info.timing.sample_rate as u32);
 
@@ -796,22 +831,13 @@ impl Ruffle {
     fn render_graphics(player: &mut Player, frame_time: Duration, geometry: &GameGeometry, runtime: &Runtime<'_>) {
         let ui = ui_backend(player).run(frame_time, geometry.base_width, geometry.base_height);
         (player.renderer_mut() as &mut dyn Any)
-            .downcast_mut::<VulkanWgpuRenderBackend>()
+            .downcast_mut::<RetroRenderBackend>()
             .expect("Unexpected RenderBackend implementation")
-            .set_ui(ui);
+            .begin_frame(ui, runtime);
 
-        {
-            #[cfg(feature = "profiler")]
-            profiling::scope!("Player::render");
-            player.render(); // Even if no movie frame ran, as the cursor may have moved.
-        }
-
-        {
-            #[cfg(feature = "profiler")]
-            profiling::scope!("retro_video_refresh_t");
-
-            runtime.video_refresh_hw(geometry.max_width, geometry.max_height, 0);
-        }
+        #[cfg(feature = "profiler")]
+        profiling::scope!("Player::render");
+        player.render(); // Even if no movie frame ran, as the cursor may have moved.
     }
 
     fn send_audio(&self, player: &mut Player, runtime: &Runtime<'_>) {
@@ -863,20 +889,21 @@ impl Ruffle {
             }
         }
     }
+}
 
-    fn notify_context_lost(env: &mut Environment<'_>) {
-        let message_sent = env.set_message_ext(
-            ExtendedMessage::new(CONTEXT_LOST_MESSAGE)
-                .with_duration_millis(CONTEXT_LOST_DURATION)
-                .with_priority(CONTEXT_LOST_PRIORITY)
-                .with_level(LogLevel::Error)
-                .with_target(MessageTarget::All),
-        );
+/// Shows an error that ends the game.
+fn notify_error(env: &mut Environment<'_>, text: &str) {
+    let message_sent = env.set_message_ext(
+        ExtendedMessage::new(text)
+            .with_duration_millis(ERROR_DURATION)
+            .with_priority(ERROR_PRIORITY)
+            .with_level(LogLevel::Error)
+            .with_target(MessageTarget::All),
+    );
 
-        if !message_sent {
-            error!("{CONTEXT_LOST_MESSAGE}");
-            error!("Additionally, RETRO_ENVIRONMENT_SET_MESSAGE_EXT failed");
-        }
+    if !message_sent {
+        error!("{text}");
+        error!("Additionally, RETRO_ENVIRONMENT_SET_MESSAGE_EXT failed");
     }
 }
 

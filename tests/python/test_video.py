@@ -11,7 +11,7 @@ import pytest
 from libretro.api.input import MouseState
 from libretro.api.video import HardwareContext
 from libretro.api.video.vulkan import retro_hw_render_interface_vulkan
-from libretro.drivers.video import ArrayVideoDriver
+from libretro.drivers.video import ArrayVideoDriver, MultiVideoDriver
 from PIL import Image
 
 from avm1 import call, constant, get, script, trace
@@ -46,11 +46,11 @@ def test_needs_a_gpu() -> None:
         pass
 
 
-def test_matches_flash_player(tmp_path: Path) -> None:
+def test_matches_flash_player(video: MultiVideoDriver, tmp_path: Path) -> None:
     with Image.open(ruffle_test(GRADIENTS) / "output.expected.png") as image:
         expected = np.asarray(image.convert("RGB"), np.int16)
 
-    with RuffleSession(GRADIENTS) as session:
+    with RuffleSession(GRADIENTS, video=video) as session:
         session.run()
         actual = session.screenshot()
 
@@ -65,8 +65,8 @@ def test_matches_flash_player(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "value", ["low", "medium", "high", "best", "8x8", "8x8linear", "16x16", "16x16linear"]
 )
-def test_quality(value: str) -> None:
-    with RuffleSession(TRIANGLE, options={"ruffle_quality": value}) as session:
+def test_quality(video: MultiVideoDriver, value: str) -> None:
+    with RuffleSession(TRIANGLE, video=video, options={"ruffle_quality": value}) as session:
         session.run()
 
         # Flash Player doesn't tell movies whether a quality is linear.
@@ -74,8 +74,8 @@ def test_quality(value: str) -> None:
         assert session.screenshot().std() > 0
 
 
-def test_quality_smooths_edges() -> None:
-    with RuffleSession(TRIANGLE, options={"ruffle_quality": "low"}) as session:
+def test_quality_smooths_edges(video: MultiVideoDriver) -> None:
+    with RuffleSession(TRIANGLE, video=video, options={"ruffle_quality": "low"}) as session:
         session.run()
         low = session.screenshot()
         session.options.variables["ruffle_quality"] = "high"
@@ -149,13 +149,21 @@ def test_waits_for_the_frontends_queue(monkeypatch: pytest.MonkeyPatch) -> None:
         assert not drew_meanwhile.result()
 
 
-def test_shuts_down_without_its_context() -> None:
-    with RuffleSession("avm1/looping") as session:
+def test_shuts_down_without_its_context(video: MultiVideoDriver) -> None:
+    with RuffleSession("avm1/looping", video=video) as session:
         session.run()
         session.video.destroy_hw_context()
-        session.run()  # Leaves the block if the core has already shut down.
+        session.run()
 
-    assert session.is_shutdown
+        assert session.is_shutdown
+
+
+def test_unloads_without_shutting_down(video: MultiVideoDriver) -> None:
+    with RuffleSession("avm1/looping", video=video) as session:
+        session.run()
+
+    # RetroArch 1.22.2 would shut down the next movie instead of this one.
+    assert not session.is_shutdown
 
 
 def test_keeps_its_image_after_a_panic(monkeypatch: pytest.MonkeyPatch) -> None:
