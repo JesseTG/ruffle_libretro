@@ -113,12 +113,13 @@ def test_keeps_drawing_with_opengl(context: HardwareContext) -> None:
     for _ in range(2):  # Two games
         with RuffleSession(GRADIENTS, video=frontend(context)) as session:
             session.run()
-            before = session.screenshot()
+            before = session.screenshot().astype(np.int16)
             session.reset()
             session.run()
 
             assert before.std() > 0
-            assert np.array_equal(session.screenshot(), before)
+            # Apple's renderer doesn't always round the same way.
+            np.testing.assert_allclose(session.screenshot(), before, rtol=0, atol=2)
 
 
 @pytest.mark.parametrize("version", [(3, 3), (4, 1)])
